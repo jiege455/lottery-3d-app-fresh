@@ -182,8 +182,8 @@ class BatchInput extends StatelessWidget {
           const SizedBox(height: 8),
           TextField(
             controller: controller,
-            maxLines: 5,
-            minLines: 3,
+            maxLines: 7,
+            minLines: 4,
             onChanged: onChanged,
             style: const TextStyle(fontFamily: 'monospace', fontSize: 14, letterSpacing: 0.5),
             decoration: InputDecoration(

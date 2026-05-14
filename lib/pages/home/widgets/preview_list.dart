@@ -106,7 +106,7 @@ class _PreviewListState extends State<PreviewList> {
             Text('${index + 1}', style: const TextStyle(fontSize: 8, color: AppColors.textLight, fontWeight: FontWeight.w500)),
             const SizedBox(width: 2),
             Flexible(
-              child: Text(item.number, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, fontFamily: 'monospace'), overflow: TextOverflow.ellipsis),
+              child: Text(_cleanNumber(item.number), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, fontFamily: 'monospace'), overflow: TextOverflow.ellipsis),
             ),
             if (!isDefaultAmount)
               Padding(
@@ -125,6 +125,10 @@ class _PreviewListState extends State<PreviewList> {
         ),
       ),
     );
+  }
+
+  String _cleanNumber(String number) {
+    return number.replaceAll(RegExp(r'[\u4e00-\u9fff]+'), '').replaceAll(RegExp(r'^\s*,|,\s*$'), '').trim();
   }
 
   void _showEditSheet(BuildContext context, int index, ParsedItem item) {
