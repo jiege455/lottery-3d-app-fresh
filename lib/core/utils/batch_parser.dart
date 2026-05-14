@@ -90,7 +90,7 @@ class BatchParser {
   static const List<String> _validChineseKeywords = [
     '转圈组六全包', '转圈组三全包',
     '沾边组六', '沾边组三',
-    '转圈组六', '转圈组三',
+    '转圈组六', '转圈组三', '直组各',
     '双飞对子', '双飞组六',
     '豹子直选', '豹子全包',
     '一码定位', '二码定位',
@@ -282,7 +282,7 @@ class BatchParser {
     var hasSingleGroup = false;
 
     for (final line in lines) {
-      final trimmed = line.trim();
+      final trimmed = ChineseSlangPreprocessor.translate(line.trim());
 
       final geMatch = _singleGroupGeSuffixRegex.firstMatch(trimmed);
       if (geMatch != null) {
@@ -386,7 +386,7 @@ class BatchParser {
     var hasGroupGe = false;
 
     for (final line in lines) {
-      final trimmed = line.trim();
+      final trimmed = ChineseSlangPreprocessor.translate(line.trim());
       final geMatch = _groupGeSuffixRegex.firstMatch(trimmed);
       if (geMatch == null) {
         normalLines.add(trimmed);
