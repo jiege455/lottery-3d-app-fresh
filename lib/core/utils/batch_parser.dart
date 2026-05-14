@@ -2,6 +2,7 @@ import '../constants/play_types.dart';
 import 'package:flutter/material.dart';
 import '../../models/learned_pattern.dart';
 import 'pattern_learner.dart';
+import 'chinese_slang_preprocessor.dart';
 
 class ParsedItem {
   final String number;
@@ -65,9 +66,9 @@ class BatchParser {
 
   static final RegExp _singleGroupSuffixRegex = RegExp(r'([一二两三四五六七八九十\d]*)[单直]([一二两三四五六七八九十\d]*)组\s*$');
 
-  static final RegExp _singleGroupGeSuffixRegex = RegExp(r'直组各([一二两三四五六七八九十\d]*)倍?\s*$');
+  static final RegExp _singleGroupGeSuffixRegex = RegExp(r'直组各([一二两三四五六七八九十\d]*)(倍|元)?\s*$');
 
-  static final RegExp _groupGeSuffixRegex = RegExp(r'各([一二两三四五六七八九十\d]*)倍?\s*$');
+  static final RegExp _groupGeSuffixRegex = RegExp(r'各([一二两三四五六七八九十\d]*)(倍|元)?\s*$');
 
   static final RegExp _groupEntryRegex = RegExp(r'(\d{2,9})\s*组([六三63])');
 
@@ -104,6 +105,7 @@ class BatchParser {
     '大', '小', '单', '双',
     '跨',
     '百', '十', '个',
+    '各', '元', '福',
   ];
 
   static final Set<String> _wholeLineNoNumberCodes = {
@@ -176,7 +178,8 @@ class BatchParser {
   }
 
   static String _preprocessInput(String input) {
-    final lines = input.split('\n');
+    final translated = ChineseSlangPreprocessor.translate(input);
+    final lines = translated.split('\n');
     final processedLines = <String>[];
     for (final line in lines) {
       var processed = _filterUnrecognizedChinese(line);
@@ -282,7 +285,15 @@ class BatchParser {
       final geMatch = _singleGroupGeSuffixRegex.firstMatch(trimmed);
       if (geMatch != null) {
         final beforeSuffix = trimmed.substring(0, geMatch.start).trim();
-        final mult = (_parseChineseNum(geMatch.group(1) ?? '') ?? 1).toDouble();
+        final rawMult = _parseChineseNum(geMatch.group(1) ?? '') ?? 1;
+        final suffixType = geMatch.group(2);
+        double mult;
+        if (suffixType == '元') {
+          final singleConfig = PlayTypes.getByCode('single')!;
+          mult = rawMult.toDouble() / singleConfig.baseAmount;
+        } else {
+          mult = rawMult.toDouble();
+        }
         final numbers = _extractThreeDigitNumbers(beforeSuffix);
         if (numbers.isNotEmpty) {
           hasSingleGroup = true;
@@ -380,7 +391,9 @@ class BatchParser {
         continue;
       }
 
-      final geMult = (_parseChineseNum(geMatch.group(1) ?? '') ?? 1).toDouble();
+      final rawMult = _parseChineseNum(geMatch.group(1) ?? '') ?? 1;
+      final suffixType = geMatch.group(2);
+      final geMult = suffixType == '元' ? rawMult.toDouble() / 2.0 : rawMult.toDouble();
       final beforeGe = trimmed.substring(0, geMatch.start).trim();
 
       final entries = <MapEntry<String, String>>[];
