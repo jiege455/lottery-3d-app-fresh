@@ -399,12 +399,14 @@ class _CheckPageState extends State<CheckPage> {
     ]);
   }
 
-  Future<void> _togglePaidStatus(int index) async {
-    final result = _results[index];
+  Future<void> _togglePaidStatus(CheckResult checkResult) async {
+    final idx = _results.indexOf(checkResult);
+    if (idx == -1) return;
+    final result = _results[idx];
     if (!result.isWin) return;
     await DatabaseHelper.instance.updateBetPaidStatus(result.bet.id!, !result.bet.paidStatus);
     setState(() {
-      _results[index] = CheckResult(
+      _results[idx] = CheckResult(
         bet: result.bet.copyWith(paidStatus: !result.bet.paidStatus),
         isWin: result.isWin,
         winType: result.winType,
@@ -442,7 +444,7 @@ class _CheckPageState extends State<CheckPage> {
           ),
         ),
         const SizedBox(height: 4),
-        ...winResults.asMap().entries.map((entry) => _buildResultItem(entry.value, true, entry.key)),
+        ...winResults.asMap().entries.map((entry) => _buildResultItem(entry.value, true)),
       ],
       if (loseResults.isNotEmpty) ...[
         _buildSectionHeader('❌ 未中记录 (${loseResults.length})', AppColors.textLight),
@@ -495,7 +497,7 @@ class _CheckPageState extends State<CheckPage> {
     return Container(margin: const EdgeInsets.fromLTRB(16, 12, 16, 4), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: color.withAlpha(20), borderRadius: BorderRadius.circular(AppStyles.radiusXs)), child: Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)));
   }
 
-  Widget _buildResultItem(CheckResult result, bool isWin, [int index = -1]) {
+  Widget _buildResultItem(CheckResult result, bool isWin) {
     return Container(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(color: isWin ? AppColors.success.withAlpha(15) : Colors.transparent, borderRadius: BorderRadius.circular(AppStyles.radiusXs)), child: Row(children: [
       Expanded(flex: 2, child: Text(result.bet.number, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, fontFamily: 'monospace'))),
       Expanded(flex: 2, child: Text(result.bet.playTypeName, style: TextStyle(fontSize: 11, color: AppColors.textSecondary))),
@@ -505,7 +507,7 @@ class _CheckPageState extends State<CheckPage> {
         Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: AppColors.success.withAlpha(38), borderRadius: BorderRadius.circular(6)), child: Text('+${result.winAmount.toStringAsFixed(2)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.success))),
         const SizedBox(width: 8),
         GestureDetector(
-          onTap: () => _togglePaidStatus(index),
+          onTap: () => _togglePaidStatus(result),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
