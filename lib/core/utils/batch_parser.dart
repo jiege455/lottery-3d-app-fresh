@@ -105,7 +105,7 @@ class BatchParser {
     '大', '小', '单', '双',
     '跨',
     '百', '十', '个',
-    '各', '元', '福',
+    '各', '元', '福', '体',
   ];
 
   static final Set<String> _wholeLineNoNumberCodes = {
@@ -182,7 +182,9 @@ class BatchParser {
     final lines = translated.split('\n');
     final processedLines = <String>[];
     for (final line in lines) {
-      var processed = _filterUnrecognizedChinese(line);
+      var stripped = line.trim();
+      stripped = stripped.replaceFirst(RegExp(r'^(福(彩)?|体(彩)?|排列三):\s*'), '');
+      var processed = _filterUnrecognizedChinese(stripped);
       processed = _ensurePrefixColon(processed);
       processedLines.add(processed);
     }

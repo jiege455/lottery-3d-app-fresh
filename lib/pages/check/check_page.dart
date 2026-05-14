@@ -151,8 +151,8 @@ class _CheckPageState extends State<CheckPage> {
           });
         }
         final betIds = bets.where((b) => b.id != null).map((b) => b.id!).toList();
-        if (betIds.isNotEmpty && draw.issue.isNotEmpty) {
-          await DatabaseHelper.instance.updateBetsCheckedIssue(betIds, draw.issue);
+        if (betIds.isNotEmpty && issue.isNotEmpty) {
+          await DatabaseHelper.instance.updateBetsCheckedIssue(betIds, issue);
         }
       } catch (e) {
         if (mounted) {
