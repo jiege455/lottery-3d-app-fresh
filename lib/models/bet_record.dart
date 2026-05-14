@@ -9,6 +9,7 @@ class BetRecord {
   final String batchId;
   final DateTime createTime;
   final bool paidStatus;
+  final String checkedIssue;
 
   BetRecord({
     this.id,
@@ -21,6 +22,7 @@ class BetRecord {
     this.batchId = '',
     DateTime? createTime,
     this.paidStatus = false,
+    this.checkedIssue = '',
   }) : createTime = createTime ?? DateTime.now();
 
   double get totalAmount => baseAmount * multiplier;
@@ -36,6 +38,7 @@ class BetRecord {
       'batch_id': batchId,
       'create_time': createTime.toIso8601String(),
       'paid_status': paidStatus ? 1 : 0,
+      'checked_issue': checkedIssue,
     };
     if (id != null) map['id'] = id;
     return map;
@@ -52,6 +55,7 @@ class BetRecord {
       baseAmount: (map['base_amount'] ?? 2.0) as double,
       batchId: (map['batch_id'] ?? '') as String,
       paidStatus: (map['paid_status'] ?? 0) == 1,
+      checkedIssue: (map['checked_issue'] ?? '') as String,
       createTime: map['create_time'] != null
           ? (DateTime.tryParse(map['create_time'].toString()) ?? DateTime.now())
           : DateTime.now(),
@@ -69,6 +73,7 @@ class BetRecord {
     String? batchId,
     DateTime? createTime,
     bool? paidStatus,
+    String? checkedIssue,
   }) {
     return BetRecord(
       id: id ?? this.id,
@@ -81,6 +86,7 @@ class BetRecord {
       batchId: batchId ?? this.batchId,
       createTime: createTime ?? this.createTime,
       paidStatus: paidStatus ?? this.paidStatus,
+      checkedIssue: checkedIssue ?? this.checkedIssue,
     );
   }
 }

@@ -109,20 +109,99 @@ class _EntryPageState extends State<EntryPage> {
       return;
     }
     try {
-      final lotteryType = Provider.of<SettingsProvider>(context, listen: false).defaultLotteryType;
-      final batchId = 'B${DateTime.now().millisecondsSinceEpoch}';
-      final bets = _parsedItems.map((item) => BetRecord(
-        number: item.number,
-        playType: item.playType,
-        playTypeName: item.playTypeName,
-        lotteryType: lotteryType,
-        multiplier: item.multiplier,
-        baseAmount: item.baseAmount,
-        batchId: batchId,
-      )).toList();
-      await Provider.of<BetProvider>(context, listen: false).addBetsBatch(bets);
+      final rawText = _inputController.text.trim();
+      final globalLotteryType = Provider.of<SettingsProvider>(context, listen: false).defaultLotteryType;
+      final learnedPatterns = Provider.of<LearnedPatternProvider>(context, listen: false).patterns;
+      final settings = Provider.of<SettingsProvider>(context, listen: false);
+
+      final hasPrefix = RegExp(r'(^|\n)\s*(福|体|排列三|体彩|福彩):').hasMatch(rawText);
+
+      if (!hasPrefix) {
+        final batchId = 'B${DateTime.now().millisecondsSinceEpoch}';
+        final bets = _parsedItems.map((item) => BetRecord(
+          number: item.number,
+          playType: item.playType,
+          playTypeName: item.playTypeName,
+          lotteryType: globalLotteryType,
+          multiplier: item.multiplier,
+          baseAmount: item.baseAmount,
+          batchId: batchId,
+        )).toList();
+        await Provider.of<BetProvider>(context, listen: false).addBetsBatch(bets);
+        if (!mounted) return;
+        ToastUtil.success(context, '成功保存 ${bets.length} 条记录');
+        _inputController.clear();
+        if (mounted) setState(() => _parsedItems = []);
+        return;
+      }
+
+      final lines = rawText.split('\n');
+      final fcLines = <String>[];
+      final tcLines = <String>[];
+      final defaultLines = <String>[];
+
+      for (final line in lines) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty) continue;
+        if (RegExp(r'^福(彩)?:').hasMatch(trimmed)) {
+          fcLines.add(trimmed.replaceFirst(RegExp(r'^福(彩)?:\s*'), ''));
+        } else if (RegExp(r'^(体|排列三|体彩):').hasMatch(trimmed)) {
+          tcLines.add(trimmed.replaceFirst(RegExp(r'^(体|排列三|体彩):\s*'), ''));
+        } else {
+          defaultLines.add(trimmed);
+        }
+      }
+
+      final allBets = <BetRecord>[];
+      final baseTimestamp = DateTime.now().millisecondsSinceEpoch;
+      final perBetAmount = double.tryParse(_multiplierController.text) ?? 2.0;
+      final forcePlayType = _selectedPlayType == 'auto' ? null : _selectedPlayType;
+
+      void addGroup(List<String> groupLines, int lotteryType, String groupTag) {
+        if (groupLines.isEmpty) return;
+        final text = groupLines.join('\n');
+        final items = BatchParser.parse(text,
+          forcePlayType: forcePlayType,
+          defaultMultiplier: 1.0,
+          learnedPatterns: learnedPatterns,
+        );
+        for (final item in items) {
+          item.baseAmount = settings.getPlayTypeAmount(item.playType);
+          if (!item.isMultiplierCustomized && (item.multiplier - 1.0).abs() < 0.001) {
+            item.multiplier = item.baseAmount > 0 ? perBetAmount / item.baseAmount : 1.0;
+          }
+          allBets.add(BetRecord(
+            number: item.number,
+            playType: item.playType,
+            playTypeName: item.playTypeName,
+            lotteryType: lotteryType,
+            multiplier: item.multiplier,
+            baseAmount: item.baseAmount,
+            batchId: 'B${baseTimestamp}_$groupTag',
+          ));
+        }
+      }
+
+      addGroup(fcLines, 1, 'fc');
+      addGroup(tcLines, 2, 'tc');
+      if (defaultLines.isNotEmpty) {
+        addGroup(defaultLines, globalLotteryType, 'df');
+      }
+
+      if (allBets.isEmpty) {
+        if (!mounted) return;
+        ToastUtil.warning(context, '解析失败，请检查输入格式');
+        return;
+      }
+
+      await Provider.of<BetProvider>(context, listen: false).addBetsBatch(allBets);
       if (!mounted) return;
-      ToastUtil.success(context, '成功保存 ${bets.length} 条记录');
+      final fcCount = allBets.where((b) => b.lotteryType == 1).length;
+      final tcCount = allBets.where((b) => b.lotteryType == 2).length;
+      final msgParts = <String>[];
+      if (fcCount > 0) msgParts.add('福彩${fcCount}条');
+      if (tcCount > 0) msgParts.add('体彩${tcCount}条');
+      ToastUtil.success(context, '成功保存 ${msgParts.join(' + ')}');
       _inputController.clear();
       if (mounted) setState(() => _parsedItems = []);
     } catch (e) {

@@ -150,6 +150,10 @@ class _CheckPageState extends State<CheckPage> {
             _checking = false;
           });
         }
+        final betIds = bets.where((b) => b.id != null).map((b) => b.id!).toList();
+        if (betIds.isNotEmpty && draw.issue.isNotEmpty) {
+          await DatabaseHelper.instance.updateBetsCheckedIssue(betIds, draw.issue);
+        }
       } catch (e) {
         if (mounted) {
           setState(() => _checking = false);

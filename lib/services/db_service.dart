@@ -36,7 +36,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 8, onCreate: _onCreate, onUpgrade: _onUpgrade);
+    return await openDatabase(path, version: 9, onCreate: _onCreate, onUpgrade: _onUpgrade);
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -51,7 +51,8 @@ class DatabaseHelper {
         base_amount REAL DEFAULT 2.0,
         batch_id TEXT DEFAULT '',
         create_time TEXT NOT NULL,
-        paid_status INTEGER DEFAULT 0
+        paid_status INTEGER DEFAULT 0,
+        checked_issue TEXT DEFAULT ''
       )
     ''');
     await db.execute('CREATE INDEX idx_bet_lottery_type ON bet_records(lottery_type)');
@@ -256,6 +257,17 @@ class DatabaseHelper {
         }
       } catch (e) {
         print('Database upgrade v8 error: $e');
+      }
+    }
+    if (oldVersion < 9) {
+      try {
+        final betColumns = await db.rawQuery('PRAGMA table_info(bet_records)');
+        final hasCheckedIssue = betColumns.any((c) => c['name'] == 'checked_issue');
+        if (!hasCheckedIssue) {
+          await db.execute('ALTER TABLE bet_records ADD COLUMN checked_issue TEXT DEFAULT ""');
+        }
+      } catch (e) {
+        print('Database upgrade v9 error: $e');
       }
     }
   }
@@ -527,6 +539,23 @@ class DatabaseHelper {
       );
     } catch (e) {
       print('updateBetsPaidStatusByIds error: $e');
+      return 0;
+    }
+  }
+
+  Future<int> updateBetsCheckedIssue(List<int> ids, String issue) async {
+    try {
+      if (ids.isEmpty) return 0;
+      final db = await database;
+      final placeholders = List.filled(ids.length, '?').join(',');
+      return await db.update(
+        'bet_records',
+        {'checked_issue': issue},
+        where: 'id IN ($placeholders)',
+        whereArgs: ids,
+      );
+    } catch (e) {
+      print('updateBetsCheckedIssue error: $e');
       return 0;
     }
   }
