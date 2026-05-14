@@ -49,6 +49,8 @@ class _PatternManagePageState extends State<PatternManagePage> {
                   ),
                   maxLines: 2,
                 ),
+                const SizedBox(height: 4),
+                _buildExampleHints(),
                 const SizedBox(height: 16),
                 const Text('这段文本应该识别为:（可多选）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
@@ -111,6 +113,68 @@ class _PatternManagePageState extends State<PatternManagePage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildExampleHints() {
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.primaryLight.withAlpha(70),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Icon(Icons.lightbulb_outline, size: 16, color: AppColors.primary),
+            const SizedBox(width: 6),
+            Text('填写示例', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary)),
+          ]),
+          const SizedBox(height: 8),
+          _buildExampleItem('358-2倍', '输入完整的投注号码+倍数', '直选'),
+          _buildExampleItem('358组六-2倍', '号码+玩法+倍数的组合', '组六'),
+          _buildExampleItem('358直组各2倍', '直选和组六的组合玩法', '直选 + 组六'),
+          _buildExampleItem('046 直选10元', '号码+玩法+金额', '直选'),
+          _buildExampleItem('468 组六10元', '号码+玩法+金额', '组六'),
+          _buildExampleItem('358 直2倍 组各2倍', '完整描述：直选和组各', '直选 + 组三 + 组六'),
+          const SizedBox(height: 6),
+          Text(
+            '提示：系统会自动学习文本模式，下次遇到类似格式即可自动识别。不同玩法可多选。',
+            style: TextStyle(fontSize: 11, color: AppColors.textSecondary, height: 1.4),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExampleItem(String text, String desc, String playTypes) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(text, style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w600, fontFamily: 'monospace')),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(desc, style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                Text('→ $playTypes', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.success)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -399,16 +399,50 @@ class _CheckPageState extends State<CheckPage> {
     ]);
   }
 
+  Future<void> _togglePaidStatus(int index) async {
+    final result = _results[index];
+    if (!result.isWin) return;
+    await DatabaseHelper.instance.updateBetPaidStatus(result.bet.id!, !result.bet.paidStatus);
+    setState(() {
+      _results[index] = CheckResult(
+        bet: result.bet.copyWith(paidStatus: !result.bet.paidStatus),
+        isWin: result.isWin,
+        winType: result.winType,
+        winAmount: result.winAmount,
+        betAmount: result.betAmount,
+        paidStatus: !result.paidStatus,
+      );
+    });
+  }
+
   List<Widget> _buildResultList() {
     final winResults = _results.where((r) => r.isWin).toList();
     final loseResults = _results.where((r) => !r.isWin).toList();
     final needCollapse = loseResults.length > _collapsedLoseCount;
     final displayLose = (_loseExpanded || !needCollapse) ? loseResults : loseResults.sublist(0, _collapsedLoseCount);
+    final paidWinAmount = winResults.where((r) => r.paidStatus).fold<double>(0, (sum, r) => sum + r.winAmount);
+    final unpaidWinAmount = winResults.where((r) => !r.paidStatus).fold<double>(0, (sum, r) => sum + r.winAmount);
 
     return [
       if (winResults.isNotEmpty) ...[
         _buildSectionHeader('🎉 中奖记录 (${winResults.length})', AppColors.success),
-        ...winResults.map((r) => _buildResultItem(r, true)),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppColors.warning.withAlpha(20),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              Text('待赔付: ¥${unpaidWinAmount.toStringAsFixed(2)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.warning)),
+              const SizedBox(width: 16),
+              Text('已赔付: ¥${paidWinAmount.toStringAsFixed(2)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.success)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        ...winResults.asMap().entries.map((entry) => _buildResultItem(entry.value, true, entry.key)),
       ],
       if (loseResults.isNotEmpty) ...[
         _buildSectionHeader('❌ 未中记录 (${loseResults.length})', AppColors.textLight),
@@ -461,7 +495,7 @@ class _CheckPageState extends State<CheckPage> {
     return Container(margin: const EdgeInsets.fromLTRB(16, 12, 16, 4), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: color.withAlpha(20), borderRadius: BorderRadius.circular(AppStyles.radiusXs)), child: Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)));
   }
 
-  Widget _buildResultItem(CheckResult result, bool isWin) {
+  Widget _buildResultItem(CheckResult result, bool isWin, [int index = -1]) {
     return Container(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(color: isWin ? AppColors.success.withAlpha(15) : Colors.transparent, borderRadius: BorderRadius.circular(AppStyles.radiusXs)), child: Row(children: [
       Expanded(flex: 2, child: Text(result.bet.number, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, fontFamily: 'monospace'))),
       Expanded(flex: 2, child: Text(result.bet.playTypeName, style: TextStyle(fontSize: 11, color: AppColors.textSecondary))),
@@ -469,6 +503,26 @@ class _CheckPageState extends State<CheckPage> {
       if (isWin) ...[
         const SizedBox(width: 8),
         Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: AppColors.success.withAlpha(38), borderRadius: BorderRadius.circular(6)), child: Text('+${result.winAmount.toStringAsFixed(2)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.success))),
+        const SizedBox(width: 8),
+        GestureDetector(
+          onTap: () => _togglePaidStatus(index),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: result.paidStatus ? AppColors.success.withAlpha(38) : AppColors.warning.withAlpha(38),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: result.paidStatus ? AppColors.success.withAlpha(76) : AppColors.warning.withAlpha(76)),
+            ),
+            child: Text(
+              result.paidStatus ? '已赔付' : '待赔付',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: result.paidStatus ? AppColors.success : AppColors.warning,
+              ),
+            ),
+          ),
+        ),
       ] else ...[
         const SizedBox(width: 8),
         Expanded(child: Text('-${result.betAmount.toStringAsFixed(2)}', style: TextStyle(fontSize: 12, color: AppColors.textLight), textAlign: TextAlign.right)),
