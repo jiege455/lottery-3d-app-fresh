@@ -6,7 +6,6 @@ import 'providers/settings_provider.dart';
 import 'providers/template_provider.dart';
 import 'providers/learned_pattern_provider.dart';
 import 'pages/home/entry_page.dart' as entry;
-import 'pages/filter/filter_page.dart' as filter;
 import 'pages/stats/stats_page.dart' as stats;
 import 'pages/check/check_page.dart' as check;
 import 'pages/manage/manage_page.dart' as manage;
@@ -106,7 +105,6 @@ class _MainScaffoldState extends State<MainScaffold> {
         unselectedLabelStyle: const TextStyle(fontSize: 11),
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.edit_note), label: '录入'),
-          BottomNavigationBarItem(icon: Icon(Icons.filter_alt), label: '缩水'),
           BottomNavigationBarItem(icon: Icon(Icons.bar_chart), label: '统计'),
           BottomNavigationBarItem(icon: Icon(Icons.verified_outlined), label: '校验'),
           BottomNavigationBarItem(icon: Icon(Icons.folder_open), label: '管理'),
@@ -121,12 +119,10 @@ class _MainScaffoldState extends State<MainScaffold> {
         case 0:
           return const entry.EntryPage();
         case 1:
-          return const filter.FilterPage();
-        case 2:
           return const stats.StatsPage();
-        case 3:
+        case 2:
           return const check.CheckPage();
-        case 4:
+        case 3:
           return const manage.ManagePage();
         default:
           return const entry.EntryPage();
