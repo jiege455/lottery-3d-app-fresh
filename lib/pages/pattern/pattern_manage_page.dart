@@ -33,12 +33,24 @@ class _PatternManagePageState extends State<PatternManagePage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
-          title: const Text('添加识别案例'),
+          title: const Text('教系统识别新格式'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.warning.withAlpha(20),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Text(
+                    '⚠️ 只有系统不认识的格式才需要添加。常见的「号码+倍数」「号码+玩法+金额」等格式系统已自动识别。',
+                    style: TextStyle(fontSize: 11, height: 1.5),
+                  ),
+                ),
+                const SizedBox(height: 14),
                 const Text('示例文本:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 TextField(
@@ -49,8 +61,6 @@ class _PatternManagePageState extends State<PatternManagePage> {
                   ),
                   maxLines: 2,
                 ),
-                const SizedBox(height: 4),
-                _buildExampleHints(),
                 const SizedBox(height: 16),
                 const Text('这段文本应该识别为:（可多选）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
@@ -117,34 +127,75 @@ class _PatternManagePageState extends State<PatternManagePage> {
     );
   }
 
-  Widget _buildExampleHints() {
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.primaryLight.withAlpha(70),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Icon(Icons.lightbulb_outline, size: 16, color: AppColors.primary),
-            const SizedBox(width: 6),
-            Text('填写示例', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary)),
-          ]),
-          const SizedBox(height: 8),
-          _buildExampleItem('358-2倍', '输入完整的投注号码+倍数', '直选'),
-          _buildExampleItem('358组六-2倍', '号码+玩法+倍数的组合', '组六'),
-          _buildExampleItem('358直组各2倍', '直选和组六的组合玩法', '直选 + 组六'),
-          _buildExampleItem('046 直选10元', '号码+玩法+金额', '直选'),
-          _buildExampleItem('468 组六10元', '号码+玩法+金额', '组六'),
-          _buildExampleItem('358 直2倍 组各2倍', '完整描述：直选和组各', '直选 + 组三 + 组六'),
-          const SizedBox(height: 6),
-          Text(
-            '提示：系统会自动学习文本模式，下次遇到类似格式即可自动识别。不同玩法可多选。',
-            style: TextStyle(fontSize: 11, color: AppColors.textSecondary, height: 1.4),
+  void _showHelpDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(children: [
+          Icon(Icons.help_outline, color: AppColors.primary),
+          const SizedBox(width: 8),
+          const Text('智能识别使用说明', style: TextStyle(fontSize: 16)),
+        ]),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withAlpha(20),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  '系统内置了完善的识别引擎，以下格式全部自动识别，你不需要手动添加任何案例。',
+                  style: TextStyle(fontSize: 13, height: 1.5),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text('系统已内置支持的格式（无需添加）', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              _buildExampleItem('358-2倍', '号码+倍数', '直选'),
+              _buildExampleItem('358组六-2倍', '号码+玩法+倍数', '组六'),
+              _buildExampleItem('358直组各2倍', '直选+组选组合', '直选 + 组六'),
+              _buildExampleItem('046 直选10元', '号码+玩法+金额', '直选'),
+              _buildExampleItem('468 组六10元', '号码+玩法+金额', '组六'),
+              _buildExampleItem('358 直2倍 组各2倍', '直选+组各', '直选 + 组三 + 组六'),
+              _buildExampleItem('300-302-320直选2倍', '多号码统一玩法', '直选'),
+              _buildExampleItem('02389组六10米', '俚语：米→元', '组六'),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withAlpha(20),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('⚠️ ', style: TextStyle(fontSize: 14)),
+                    Expanded(
+                      child: Text(
+                        '只有一种情况需要来这里：你输入了某种格式，首页识别不出来，才需要手动添加案例教系统学习。',
+                        style: TextStyle(fontSize: 13, height: 1.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text('需要手动添加的示例（系统不认识的格式）', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              _buildExampleItem('打300=直 5倍', '特殊分隔符=，系统不识', '直选'),
+              _buildExampleItem('300→302=组选', '特殊符号→，系统不识', '组选'),
+              _buildExampleItem('300#直选*2', '特殊符号# *，系统不识', '直选'),
+              const SizedBox(height: 12),
+              Text('添加一次案例后，同类格式永久生效，不需要重复添加。', style: TextStyle(fontSize: 12, color: AppColors.textLight, height: 1.5)),
+            ],
           ),
+        ),
+        actions: [
+          ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
         ],
       ),
     );
@@ -367,6 +418,11 @@ class _PatternManagePageState extends State<PatternManagePage> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text('识别管理', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                IconButton(
+                  icon: Icon(Icons.help_outline, color: AppColors.primary, size: 24),
+                  onPressed: _showHelpDialog,
+                  tooltip: '使用帮助',
+                ),
                 Text('开发者：杰哥网络科技', style: TextStyle(fontSize: 10, color: AppColors.textLight)),
               ],
             ),
@@ -376,16 +432,16 @@ class _PatternManagePageState extends State<PatternManagePage> {
             child: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppColors.primaryLight,
+                color: AppColors.warning.withAlpha(20),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Row(
                 children: [
-                  Icon(Icons.info_outline, size: 16, color: AppColors.primary),
+                  Icon(Icons.info_outline, size: 16, color: AppColors.warning),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '添加您的投注文本案例，系统会学习识别类似格式。每个人的输入习惯不同，可以添加多个案例来提高识别准确率。',
+                      '绝大部分格式系统已自动识别。只有当你遇到识别不了的格式时，才需要在这里手动添加案例教系统学习。',
                       style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ),
@@ -401,7 +457,7 @@ class _PatternManagePageState extends State<PatternManagePage> {
               child: ElevatedButton.icon(
                 onPressed: _showAddPatternDialog,
                 icon: const Icon(Icons.add),
-                label: const Text('添加新案例'),
+                label: const Text('教它识别新格式'),
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
@@ -425,9 +481,9 @@ class _PatternManagePageState extends State<PatternManagePage> {
                       children: [
                         Icon(Icons.psychology_outlined, size: 64, color: AppColors.textLight),
                         const SizedBox(height: 16),
-                        const Text('暂无识别案例', style: TextStyle(fontSize: 16, color: AppColors.textSecondary)),
+                        const Text('暂无学习案例', style: TextStyle(fontSize: 16, color: AppColors.textSecondary)),
                         const SizedBox(height: 8),
-                        const Text('点击上方按钮添加您的第一个案例', style: TextStyle(fontSize: 12, color: AppColors.textLight)),
+                        const Text('说明日常格式系统都能自动识别', style: TextStyle(fontSize: 12, color: AppColors.textLight)),
                       ],
                     ),
                   );
