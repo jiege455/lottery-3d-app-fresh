@@ -27,7 +27,6 @@ Desktop.ini
 test/*.md
 test/*_report.*
 test/*_test.*
-!test/*_test.dart
 
 # IntelliJ related
 *.iml
