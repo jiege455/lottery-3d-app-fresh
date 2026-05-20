@@ -888,10 +888,10 @@ class BatchParser {
     final code1 = match.group(1)!;
     final code2 = match.group(2);
     final playType1 = match.group(3)!;
-    final amount1 = double.tryParse(match.group(4)!) ?? 0;
+    final amount1 = double.tryParse(match.group(4)!) ?? 0.0;
     final playType2 = match.group(5);
     final amount2Str = match.group(6);
-    final amount2 = amount2Str != null ? double.tryParse(amount2Str) ?? 0 : 0;
+    final amount2 = amount2Str != null ? double.tryParse(amount2Str) ?? 0.0 : 0.0;
 
     final codes = <String>[];
     if (code1 == '全包' || code1 == '0123456789') {
@@ -932,8 +932,8 @@ class BatchParser {
     if (match == null) return [];
 
     final code = match.group(1)!;
-    final amount1 = double.tryParse(match.group(2)!) ?? 0;
-    final amount2 = double.tryParse(match.group(3)!) ?? 0;
+    final amount1 = double.tryParse(match.group(2)!) ?? 0.0;
+    final amount2 = double.tryParse(match.group(3)!) ?? 0.0;
 
     final digits = (code == '全包' || code == '0123456789') ? '0123456789' : code;
     final results = <ParsedItem>[];
