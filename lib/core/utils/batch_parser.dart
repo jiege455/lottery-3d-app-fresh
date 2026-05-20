@@ -12,6 +12,7 @@ class ParsedItem {
   Color color;
   double baseAmount;
   bool isMultiplierCustomized;
+  int lotteryType;
 
   ParsedItem({
     required this.number,
@@ -21,6 +22,7 @@ class ParsedItem {
     required this.color,
     this.baseAmount = 2.0,
     this.isMultiplierCustomized = false,
+    this.lotteryType = 1,
   });
 }
 
