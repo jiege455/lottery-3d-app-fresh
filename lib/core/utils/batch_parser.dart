@@ -83,7 +83,7 @@ class BatchParser {
   static final RegExp _zhanBianRegex = RegExp(r'^(\d{1,7})\s*沾边组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(米|元)?$');
 
   // 多码粘连后缀格式: 450382-049862各组六40 组三 10元
-  static final RegExp _nCodeStickyRegex = RegExp(r'^(\d{4,9}|[全包]|0123456789)(?:\s*-\s*(\d{4,9}|[全包]|0123456789))?\s*各?组([六三63])\s*(\d+(?:\.\d+)?)\s*(?:元|块|米)?\s*(?:组([六三63])\s*(\d+(?:\.\d+)?)\s*(?:元|块|米)?)?$');
+  static final RegExp _nCodeStickyRegex = RegExp(r'^(\d{4,9}|全包|0123456789)(?:\s*-\s*(\d{4,9}|全包|0123456789))?\s*各?组([六三63])\s*(\d+(?:\.\d+)?)\s*(?:元|块|米)?\s*(?:组([六三63])\s*(\d+(?:\.\d+)?)\s*(?:元|块|米)?)?$');
 
   // 多码金额对格式: 450382 40x10
   static final RegExp _nCodeAmountPairRegex = RegExp(r'^(全包|\d{4,9}|0123456789)\s+(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)$');
@@ -114,6 +114,7 @@ class BatchParser {
     '跨',
     '百', '十', '个',
     '各', '元', '福', '体',
+    '全包',
   ];
 
   static final Set<String> _wholeLineNoNumberCodes = {
