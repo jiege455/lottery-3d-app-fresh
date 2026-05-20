@@ -80,6 +80,12 @@ class BatchParser {
 
   static final RegExp _zhanBianRegex = RegExp(r'^(\d{1,7})\s*沾边组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(米|元)?$');
 
+  // 多码粘连后缀格式: 450382-049862各组六40 组三 10元
+  static final RegExp _nCodeStickyRegex = RegExp(r'^(\d{4,9}|[全包]|0123456789)(?:\s*-\s*(\d{4,9}|[全包]|0123456789))?\s*各?组([六三63])\s*(\d+(?:\.\d+)?)\s*(?:元|块|米)?\s*(?:组([六三63])\s*(\d+(?:\.\d+)?)\s*(?:元|块|米)?)?$');
+
+  // 多码金额对格式: 450382 40x10
+  static final RegExp _nCodeAmountPairRegex = RegExp(r'^(全包|\d{4,9}|0123456789)\s+(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)$');
+
   static int? _parseChineseNum(String s) {
     if (s.isEmpty) return 1;
     const cnMap = {'一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10};
@@ -871,6 +877,109 @@ class BatchParser {
     )];
   }
 
+  /// 解析多码粘连后缀格式: 450382-049862各组六40 组三 10元
+  static List<ParsedItem> _parseNCodeStickySuffix(String line, double defaultMultiplier) {
+    final match = _nCodeStickyRegex.firstMatch(line.trim());
+    if (match == null) return [];
+
+    final code1 = match.group(1)!;
+    final code2 = match.group(2);
+    final playType1 = match.group(3)!;
+    final amount1 = double.tryParse(match.group(4)!) ?? 0;
+    final playType2 = match.group(5);
+    final amount2Str = match.group(6);
+    final amount2 = amount2Str != null ? double.tryParse(amount2Str) ?? 0 : 0;
+
+    final codes = <String>[];
+    if (code1 == '全包' || code1 == '0123456789') {
+      codes.add('0123456789');
+    } else {
+      codes.add(code1);
+    }
+    if (code2 != null) {
+      if (code2 == '全包' || code2 == '0123456789') {
+        codes.add('0123456789');
+      } else {
+        codes.add(code2);
+      }
+    }
+
+    final results = <ParsedItem>[];
+
+    // 第一个玩法
+    for (final code in codes) {
+      final item = _createNCodeItem(code, playType1, amount1);
+      if (item != null) results.add(item);
+    }
+
+    // 第二个玩法（如果有）
+    if (playType2 != null && amount2 > 0) {
+      for (final code in codes) {
+        final item = _createNCodeItem(code, playType2, amount2);
+        if (item != null) results.add(item);
+      }
+    }
+
+    return results;
+  }
+
+  /// 解析多码金额对格式: 450382 40x10
+  static List<ParsedItem> _parseNCodeAmountPair(String line, double defaultMultiplier) {
+    final match = _nCodeAmountPairRegex.firstMatch(line.trim());
+    if (match == null) return [];
+
+    final code = match.group(1)!;
+    final amount1 = double.tryParse(match.group(2)!) ?? 0;
+    final amount2 = double.tryParse(match.group(3)!) ?? 0;
+
+    final digits = (code == '全包' || code == '0123456789') ? '0123456789' : code;
+    final results = <ParsedItem>[];
+
+    // 第一个金额对应组六
+    if (amount1 > 0) {
+      final item = _createNCodeItem(digits, '六', amount1);
+      if (item != null) results.add(item);
+    }
+
+    // 第二个金额对应组三
+    if (amount2 > 0) {
+      final item = _createNCodeItem(digits, '三', amount2);
+      if (item != null) results.add(item);
+    }
+
+    return results;
+  }
+
+  /// 创建多码ParsedItem的辅助方法
+  static ParsedItem? _createNCodeItem(String digits, String playTypeHint, double amount) {
+    final uniqueDigits = digits.split('').toSet().toList()..sort();
+    final count = uniqueDigits.length;
+    if (count < 4 && digits != '0123456789') return null;
+
+    String playTypeCode;
+    if (playTypeHint == '六' || playTypeHint == '6') {
+      playTypeCode = count == 10 ? 'g6_all' : 'g6_$count';
+    } else if (playTypeHint == '三' || playTypeHint == '3') {
+      playTypeCode = count == 10 ? 'g3_all' : 'g3_$count';
+    } else {
+      return null;
+    }
+
+    final config = PlayTypes.getByCode(playTypeCode);
+    if (config == null) return null;
+
+    final multiplier = amount / config.baseAmount;
+
+    return ParsedItem(
+      number: uniqueDigits.join(),
+      playType: config.code,
+      playTypeName: config.name,
+      multiplier: multiplier > 0 ? multiplier : 1.0,
+      color: config.color,
+      baseAmount: config.baseAmount,
+    );
+  }
+
   static List<ParsedItem> _parseZqComposite(String line, String playTypeCode, double defaultMultiplier) {
     final mult = _extractMultiplier(line);
     final cleanLine = line.replaceAll(_multiplierRegex, '').trim();
@@ -994,6 +1103,15 @@ class BatchParser {
     }
     final numGroupResult = _parseNumGroupSuffix(line, defaultMultiplier);
     if (numGroupResult.isNotEmpty) return numGroupResult;
+
+    // 尝试多码粘连后缀格式: 450382-049862各组六40 组三 10元
+    final nCodeStickyResult = _parseNCodeStickySuffix(line, defaultMultiplier);
+    if (nCodeStickyResult.isNotEmpty) return nCodeStickyResult;
+
+    // 尝试多码金额对格式: 450382 40x10
+    final nCodePairResult = _parseNCodeAmountPair(line, defaultMultiplier);
+    if (nCodePairResult.isNotEmpty) return nCodePairResult;
+
     final detected = _autoDetectPlayType(line);
     if (detected != null) {
       final pc = PlayTypes.getByCode(detected);
