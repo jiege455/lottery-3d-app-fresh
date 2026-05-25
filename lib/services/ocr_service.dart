@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 class OcrService {
-  // 请在这里配置你的阿里云 OCR AccessKey
-  // 获取地址：https://ram.console.aliyun.com/manage/ak
+  // 阿里云 OCR AccessKey
+  // CI 构建时会自动注入，本地测试请手动填写
   static const String _accessKeyId = 'YOUR_ACCESS_KEY_ID';
   static const String _accessKeySecret = 'YOUR_ACCESS_KEY_SECRET';
 

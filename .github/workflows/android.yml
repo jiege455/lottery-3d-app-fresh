@@ -42,6 +42,12 @@ jobs:
           rm -f android/local.properties
           rm -f local.properties
 
+      - name: Inject OCR Secrets
+        run: |
+          sed -i "s/YOUR_ACCESS_KEY_ID/${{ secrets.OCR_ACCESS_KEY_ID }}/g" lib/services/ocr_service.dart
+          sed -i "s/YOUR_ACCESS_KEY_SECRET/${{ secrets.OCR_ACCESS_KEY_SECRET }}/g" lib/services/ocr_service.dart
+          echo "OCR secrets injected successfully"
+
       - name: Get dependencies
         run: |
           rm -f pubspec.lock
