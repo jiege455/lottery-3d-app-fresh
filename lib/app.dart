@@ -9,6 +9,7 @@ import 'pages/home/entry_page.dart' as entry;
 import 'pages/stats/stats_page.dart' as stats;
 import 'pages/check/check_page.dart' as check;
 import 'pages/manage/manage_page.dart' as manage;
+import 'pages/tools/tools_page.dart' as tools;
 
 class Lottery3DApp extends StatelessWidget {
   const Lottery3DApp({super.key});

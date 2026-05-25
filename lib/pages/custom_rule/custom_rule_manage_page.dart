@@ -29,6 +29,11 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
         title: const Text('自定义识别规则'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.help_outline),
+            tooltip: '查看示例',
+            onPressed: () => _showHelpDialog(context),
+          ),
+          IconButton(
             icon: const Icon(Icons.add),
             onPressed: () => _showEditDialog(),
           ),
@@ -64,12 +69,23 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
           const SizedBox(height: 16),
           const Text('暂无自定义规则', style: TextStyle(fontSize: 16, color: AppColors.textSecondary)),
           const SizedBox(height: 8),
-          const Text('点击右上角 + 添加规则', style: TextStyle(fontSize: 12, color: AppColors.textLight)),
+          const Text('添加正则规则可自动识别特定格式的号码', style: TextStyle(fontSize: 12, color: AppColors.textLight)),
           const SizedBox(height: 24),
-          ElevatedButton.icon(
-            onPressed: () => _showEditDialog(),
-            icon: const Icon(Icons.add),
-            label: const Text('添加规则'),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => _showHelpDialog(context),
+                icon: const Icon(Icons.help_outline, size: 18),
+                label: const Text('查看示例'),
+              ),
+              const SizedBox(width: 12),
+              ElevatedButton.icon(
+                onPressed: () => _showEditDialog(),
+                icon: const Icon(Icons.add),
+                label: const Text('添加规则'),
+              ),
+            ],
           ),
         ],
       ),
@@ -153,8 +169,8 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
     return config?.color ?? AppColors.primary;
   }
 
-  void _showEditDialog({CustomParseRule? rule}) {
-    final isEdit = rule != null;
+  void _showEditDialog({CustomParseRule? rule, bool prefill = false}) {
+    final isEdit = rule != null && !prefill;
     final nameController = TextEditingController(text: rule?.name ?? '');
     final regexController = TextEditingController(text: rule?.regexPattern ?? '');
     final numberGroupController = TextEditingController(text: (rule?.numberGroup ?? 1).toString());
@@ -165,7 +181,7 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
-          title: Text(isEdit ? '编辑规则' : '添加规则'),
+          title: Text(isEdit ? '编辑规则' : (prefill ? '从示例添加规则' : '添加规则')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -362,6 +378,198 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _showHelpDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.help_outline, color: AppColors.primary),
+            SizedBox(width: 8),
+            Text('填写示例'),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('正则表达式用于匹配输入文本中的号码和倍数。', style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 4),
+              const Text('用括号 () 捕获你要提取的内容：', style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 12),
+              _buildHelpItem(
+                title: '打X倍格式',
+                desc: '输入如 "358打2倍" 时自动识别',
+                regex: r'(\d{3})打(\d+)倍',
+                numberGroup: 1,
+                multiplierGroup: 2,
+                playType: 'single',
+                playTypeName: '直选',
+              ),
+              _buildHelpItem(
+                title: '空格+倍数格式',
+                desc: '输入如 "358 3倍" 或 "461 1倍" 时自动识别',
+                regex: r'(\d{3})\s+(\d+)倍',
+                numberGroup: 1,
+                multiplierGroup: 2,
+                playType: 'single',
+                playTypeName: '直选',
+              ),
+              _buildHelpItem(
+                title: 'x/X连接倍数',
+                desc: '输入如 "358x5" 或 "461X2" 时自动识别',
+                regex: r'(\d{3})[xX](\d+)',
+                numberGroup: 1,
+                multiplierGroup: 2,
+                playType: 'single',
+                playTypeName: '直选',
+              ),
+              _buildHelpItem(
+                title: '组三+倍数',
+                desc: '输入如 "组三358打2倍" 时自动识别为组三',
+                regex: r'组三(\d{3})打(\d+)倍',
+                numberGroup: 1,
+                multiplierGroup: 2,
+                playType: 'g3',
+                playTypeName: '组三',
+              ),
+              _buildHelpItem(
+                title: '组六+倍数',
+                desc: '输入如 "组六461打1倍" 时自动识别为组六',
+                regex: r'组六(\d{3})打(\d+)倍',
+                numberGroup: 1,
+                multiplierGroup: 2,
+                playType: 'g6',
+                playTypeName: '组六',
+              ),
+              _buildHelpItem(
+                title: '金额格式',
+                desc: '输入如 "358 2元" 或 "461 10元" 时自动识别',
+                regex: r'(\d{3})\s*(\d+)元',
+                numberGroup: 1,
+                multiplierGroup: 2,
+                playType: 'single',
+                playTypeName: '直选',
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withAlpha(20),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.warning.withAlpha(60)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.tips_and_updates, size: 18, color: AppColors.warning),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        '提示：\d{3} 匹配3位数字，\d+ 匹配1位或多位数字，() 用于捕获内容。号码捕获组填1表示取第一个括号的值。',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHelpItem({
+    required String title,
+    required String desc,
+    required String regex,
+    required int numberGroup,
+    required int? multiplierGroup,
+    required String playType,
+    required String playTypeName,
+  }) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.primaryLight.withAlpha(60),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withAlpha(20),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(playTypeName, style: TextStyle(fontSize: 10, color: AppColors.primary)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(desc, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              regex,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 13, color: AppColors.primary),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '号码组: $numberGroup${multiplierGroup != null ? '  |  倍数组: $multiplierGroup' : ''}',
+            style: const TextStyle(fontSize: 11, color: AppColors.textLight),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                final rule = CustomParseRule(
+                  name: title,
+                  regexPattern: regex,
+                  numberGroup: numberGroup,
+                  multiplierGroup: multiplierGroup,
+                  playType: playType,
+                  playTypeName: playTypeName,
+                );
+                _showEditDialog(rule: rule, prefill: true);
+              },
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('使用此示例', style: TextStyle(fontSize: 12)),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
