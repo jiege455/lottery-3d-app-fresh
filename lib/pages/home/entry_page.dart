@@ -6,9 +6,7 @@ import '../../core/utils/batch_parser.dart';
 import '../../models/bet_record.dart';
 import '../../providers/bet_provider.dart';
 import '../../providers/settings_provider.dart';
-import '../../providers/learned_pattern_provider.dart';
-import '../../models/learned_pattern.dart';
-import '../../core/utils/pattern_learner.dart';
+import '../../providers/custom_parse_rule_provider.dart';
 import 'widgets/play_type_chips.dart';
 import 'widgets/rule_hint_box.dart';
 import 'widgets/batch_input.dart';
@@ -16,6 +14,7 @@ import 'widgets/preview_list.dart';
 import 'widgets/bet_history_list.dart';
 import '../../widgets/toast.dart';
 import '../../core/constants/play_types.dart';
+import '../custom_rule/custom_rule_manage_page.dart';
 
 class EntryPage extends StatefulWidget {
   const EntryPage({super.key});
@@ -30,6 +29,7 @@ class _EntryPageState extends State<EntryPage> {
   TextEditingController _multiplierController = TextEditingController(text: '2');
   List<ParsedItem> _parsedItems = [];
   Timer? _debounce;
+  bool _saveToBoth = false;
   bool _syncedMultiplier = false;
 
   @override
@@ -44,7 +44,7 @@ class _EntryPageState extends State<EntryPage> {
   void _initData() {
     try {
       Provider.of<SettingsProvider>(context, listen: false).loadSettings();
-      Provider.of<LearnedPatternProvider>(context, listen: false).loadPatterns();
+      Provider.of<CustomParseRuleProvider>(context, listen: false).loadRules();
     } catch (e) {
       print('EntryPage._initData error: $e');
     }
@@ -77,9 +77,9 @@ class _EntryPageState extends State<EntryPage> {
       if (!mounted) return;
       final settings = Provider.of<SettingsProvider>(context, listen: false);
       final perBetAmount = double.tryParse(_multiplierController.text) ?? 2.0;
-      final learnedPatterns = Provider.of<LearnedPatternProvider>(context, listen: false).patterns;
+      final customRules = Provider.of<CustomParseRuleProvider>(context, listen: false).rules;
       setState(() {
-        _parsedItems = BatchParser.parse(value, forcePlayType: _selectedPlayType == 'auto' ? null : _selectedPlayType, defaultMultiplier: 1.0, learnedPatterns: learnedPatterns);
+        _parsedItems = BatchParser.parse(value, forcePlayType: _selectedPlayType == 'auto' ? null : _selectedPlayType, defaultMultiplier: 1.0, customRules: customRules);
         for (final item in _parsedItems) {
           item.baseAmount = settings.getPlayTypeAmount(item.playType);
           if (!item.isMultiplierCustomized && (item.multiplier - 1.0).abs() < 0.001) {
@@ -111,25 +111,44 @@ class _EntryPageState extends State<EntryPage> {
     try {
       final rawText = _inputController.text.trim();
       final globalLotteryType = Provider.of<SettingsProvider>(context, listen: false).defaultLotteryType;
-      final learnedPatterns = Provider.of<LearnedPatternProvider>(context, listen: false).patterns;
       final settings = Provider.of<SettingsProvider>(context, listen: false);
 
       final hasPrefix = RegExp(r'(^|\n)\s*(福|体|排列三|体彩|福彩):').hasMatch(rawText);
 
       if (!hasPrefix) {
         final batchId = 'B${DateTime.now().millisecondsSinceEpoch}';
-        final bets = _parsedItems.map((item) => BetRecord(
-          number: item.number,
-          playType: item.playType,
-          playTypeName: item.playTypeName,
-          lotteryType: globalLotteryType,
-          multiplier: item.multiplier,
-          baseAmount: item.baseAmount,
-          batchId: batchId,
-        )).toList();
+        final bets = <BetRecord>[];
+        for (final item in _parsedItems) {
+          bets.add(BetRecord(
+            number: item.number,
+            playType: item.playType,
+            playTypeName: item.playTypeName,
+            lotteryType: globalLotteryType,
+            multiplier: item.multiplier,
+            baseAmount: item.baseAmount,
+            batchId: batchId,
+          ));
+          if (_saveToBoth) {
+            bets.add(BetRecord(
+              number: item.number,
+              playType: item.playType,
+              playTypeName: item.playTypeName,
+              lotteryType: globalLotteryType == 1 ? 2 : 1,
+              multiplier: item.multiplier,
+              baseAmount: item.baseAmount,
+              batchId: batchId,
+            ));
+          }
+        }
         await Provider.of<BetProvider>(context, listen: false).addBetsBatch(bets);
         if (!mounted) return;
-        ToastUtil.success(context, '成功保存 ${bets.length} 条记录');
+        if (_saveToBoth) {
+          final fcCount = bets.where((b) => b.lotteryType == 1).length;
+          final tcCount = bets.where((b) => b.lotteryType == 2).length;
+          ToastUtil.success(context, '同时保存成功（福彩$fcCount条 + 体彩$tcCount条）');
+        } else {
+          ToastUtil.success(context, '成功保存 ${bets.length} 条记录');
+        }
         _inputController.clear();
         if (mounted) setState(() => _parsedItems = []);
         return;
@@ -157,13 +176,15 @@ class _EntryPageState extends State<EntryPage> {
       final perBetAmount = double.tryParse(_multiplierController.text) ?? 2.0;
       final forcePlayType = _selectedPlayType == 'auto' ? null : _selectedPlayType;
 
+      final customRules = Provider.of<CustomParseRuleProvider>(context, listen: false).rules;
+
       void addGroup(List<String> groupLines, int lotteryType, String groupTag) {
         if (groupLines.isEmpty) return;
         final text = groupLines.join('\n');
         final items = BatchParser.parse(text,
           forcePlayType: forcePlayType,
           defaultMultiplier: 1.0,
-          learnedPatterns: learnedPatterns,
+          customRules: customRules,
         );
         for (final item in items) {
           item.baseAmount = settings.getPlayTypeAmount(item.playType);
@@ -208,120 +229,6 @@ class _EntryPageState extends State<EntryPage> {
       if (!mounted) return;
       ToastUtil.error(context, '保存失败: $e');
     }
-  }
-
-  void _showLearnPatternDialog() {
-    final inputText = _inputController.text.trim();
-    if (inputText.isEmpty) {
-      ToastUtil.warning(context, '请先输入一段投注文本');
-      return;
-    }
-
-    // 取第一行非空文本作为样本
-    final lines = inputText.split('\n').where((l) => l.trim().isNotEmpty).toList();
-    final sample = lines.isNotEmpty ? lines.first.trim() : '';
-
-    if (sample.isEmpty) {
-      ToastUtil.warning(context, '无法提取有效样本');
-      return;
-    }
-
-    final Set<String> selectedPlayTypes = {'single'};
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('教它识别这种格式'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('样本文本:', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                const SizedBox(height: 4),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryLight,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(sample, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
-                ),
-                const SizedBox(height: 16),
-                const Text('这段文本应该识别为:（可多选）', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 250),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: PlayTypes.all.map((pt) => CheckboxListTile(
-                        title: Text(pt.name, style: const TextStyle(fontSize: 14)),
-                        subtitle: Text(pt.ruleText, style: const TextStyle(fontSize: 11, color: AppColors.textLight)),
-                        value: selectedPlayTypes.contains(pt.code),
-                        onChanged: (v) => setState(() {
-                          if (v == true) {
-                            selectedPlayTypes.add(pt.code);
-                          } else {
-                            if (selectedPlayTypes.length > 1) {
-                              selectedPlayTypes.remove(pt.code);
-                            }
-                          }
-                        }),
-                        dense: true,
-                        activeColor: pt.color,
-                      )).toList(),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.warning.withAlpha(20),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    '💡 提示：系统会分析这段文本的特征，以后遇到类似格式会自动识别为此玩法。',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-            ElevatedButton(
-              onPressed: () async {
-                if (selectedPlayTypes.isEmpty) {
-                  ToastUtil.warning(ctx, '请至少选择一种玩法');
-                  return;
-                }
-                Navigator.pop(ctx);
-                final primaryConfig = PlayTypes.getByCode(selectedPlayTypes.first);
-                if (primaryConfig == null) return;
-                final playTypeNames = selectedPlayTypes.map((code) => PlayTypes.getByCode(code)?.name ?? code).join('、');
-                final id = await Provider.of<LearnedPatternProvider>(context, listen: false).addPattern(
-                  sample,
-                  selectedPlayTypes.first,
-                  primaryConfig.name,
-                  playTypes: selectedPlayTypes.toList(),
-                );
-                if (id > 0) {
-                  if (mounted) ToastUtil.success(context, '已学会：$playTypeNames');
-                  // 重新解析当前输入
-                  _onInputChanged(_inputController.text);
-                } else {
-                  if (mounted) ToastUtil.error(context, '学习失败');
-                }
-              },
-              child: const Text('确认学习'),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   @override
@@ -382,14 +289,20 @@ class _EntryPageState extends State<EntryPage> {
             const SizedBox(height: 4),
             _buildMultiplierSection(),
             const SizedBox(height: 12),
-            PreviewList(items: _parsedItems, onItemUpdated: (index, item) {
-              setState(() {});
-            }),
+            PreviewList(
+              items: _parsedItems,
+              saveToBoth: _saveToBoth,
+              onItemUpdated: (index, item) {
+                setState(() {});
+              },
+            ),
             if (_parsedItems.isNotEmpty) ...[
               const SizedBox(height: 8),
               _buildSummaryCard(),
             ],
             const SizedBox(height: 12),
+            _buildSaveToBothToggle(),
+            const SizedBox(height: 8),
             _buildSaveButton(),
             const SizedBox(height: 24),
             const BetHistoryList(),
@@ -432,9 +345,9 @@ class _EntryPageState extends State<EntryPage> {
         children: [
           Expanded(
             child: OutlinedButton.icon(
-              onPressed: _showLearnPatternDialog,
-              icon: const Icon(Icons.psychology, size: 16),
-              label: const Text('教它识别', style: TextStyle(fontSize: 12)),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomRuleManagePage())),
+              icon: const Icon(Icons.rule_folder, size: 16),
+              label: const Text('自定义规则', style: TextStyle(fontSize: 12)),
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 8),
               ),
@@ -506,13 +419,76 @@ class _EntryPageState extends State<EntryPage> {
     );
   }
 
+  Widget _buildSaveToBothToggle() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: _saveToBoth ? AppColors.warning.withAlpha(20) : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppStyles.radiusXs),
+          border: Border.all(
+            color: _saveToBoth ? AppColors.warning.withAlpha(100) : AppColors.border,
+            width: 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Checkbox(
+              value: _saveToBoth,
+              onChanged: (value) {
+                setState(() {
+                  _saveToBoth = value ?? false;
+                });
+              },
+              activeColor: AppColors.warning,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '同时录入福彩3D和排列三',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: _saveToBoth ? AppColors.warning : AppColors.textPrimary,
+                    ),
+                  ),
+                  if (_saveToBoth)
+                    Text(
+                      '每条记录将同时保存到两个彩票类型',
+                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                    ),
+                ],
+              ),
+            ),
+            if (_saveToBoth)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.warning,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: const Text('✕2', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildSaveButton() {
+    final displayCount = _saveToBoth ? _parsedItems.length * 2 : _parsedItems.length;
+    final displayAmount = _saveToBoth ? _totalAmount * 2 : _totalAmount;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: SizedBox(width: double.infinity, child: ElevatedButton.icon(
         onPressed: _saveBets,
         icon: const Icon(Icons.save, size: 18),
-        label: Text('保存投注 (${_parsedItems.length} 注 / ${_totalAmount.toStringAsFixed(2)} 元)', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+        label: Text('保存投注 ($displayCount 注 / ${displayAmount.toStringAsFixed(2)} 元)', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
       )),
     );
   }

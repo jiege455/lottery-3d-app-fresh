@@ -4,7 +4,7 @@ import 'core/theme/app_theme.dart';
 import 'providers/bet_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/template_provider.dart';
-import 'providers/learned_pattern_provider.dart';
+import 'providers/custom_parse_rule_provider.dart';
 import 'pages/home/entry_page.dart' as entry;
 import 'pages/stats/stats_page.dart' as stats;
 import 'pages/check/check_page.dart' as check;
@@ -20,7 +20,7 @@ class Lottery3DApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => BetProvider()),
         ChangeNotifierProvider(create: (_) => SettingsProvider()),
         ChangeNotifierProvider(create: (_) => TemplateProvider()),
-        ChangeNotifierProvider(create: (_) => LearnedPatternProvider()),
+        ChangeNotifierProvider(create: (_) => CustomParseRuleProvider()),
       ],
       child: MaterialApp(
         title: '福彩 3D 助手',

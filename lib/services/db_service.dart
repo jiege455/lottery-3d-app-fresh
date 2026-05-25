@@ -5,7 +5,7 @@ import '../models/bet_record.dart';
 import '../models/draw_record.dart';
 import '../models/app_settings.dart';
 import '../models/template_record.dart';
-import '../models/learned_pattern.dart';
+import '../models/custom_parse_rule.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -36,7 +36,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 9, onCreate: _onCreate, onUpgrade: _onUpgrade);
+    return await openDatabase(path, version: 11, onCreate: _onCreate, onUpgrade: _onUpgrade);
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -119,18 +119,6 @@ class DatabaseHelper {
       )
     ''');
 
-    await db.execute('''
-      CREATE TABLE learned_patterns (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        sample_text TEXT NOT NULL,
-        play_type TEXT NOT NULL,
-        play_type_name TEXT NOT NULL,
-        pattern TEXT NOT NULL,
-        priority INTEGER DEFAULT 100,
-        created_at TEXT NOT NULL,
-        play_types TEXT DEFAULT ""
-      )
-    ''');
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -212,35 +200,6 @@ class DatabaseHelper {
         print('Database upgrade v5 error: $e');
       }
     }
-    if (oldVersion < 6) {
-      try {
-        await _createTableIfNotExists(db, 'learned_patterns', '''
-          CREATE TABLE learned_patterns (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sample_text TEXT NOT NULL,
-            play_type TEXT NOT NULL,
-            play_type_name TEXT NOT NULL,
-            pattern TEXT NOT NULL,
-            priority INTEGER DEFAULT 100,
-            created_at TEXT NOT NULL
-          )
-        ''');
-      } catch (e) {
-        print('Database upgrade v6 error: $e');
-      }
-    }
-    if (oldVersion < 7) {
-      try {
-        // 检查 play_types 字段是否存在
-        final columns = await db.rawQuery('PRAGMA table_info(learned_patterns)');
-        final hasPlayTypes = columns.any((c) => c['name'] == 'play_types');
-        if (!hasPlayTypes) {
-          await db.execute('ALTER TABLE learned_patterns ADD COLUMN play_types TEXT DEFAULT ""');
-        }
-      } catch (e) {
-        print('Database upgrade v7 error: $e');
-      }
-    }
     if (oldVersion < 8) {
       try {
         final betColumns = await db.rawQuery('PRAGMA table_info(bet_records)');
@@ -248,12 +207,6 @@ class DatabaseHelper {
         if (!hasPaidStatus) {
           await db.execute('ALTER TABLE bet_records ADD COLUMN paid_status INTEGER DEFAULT 0');
           await db.execute('CREATE INDEX IF NOT EXISTS idx_bet_paid_status ON bet_records(paid_status)');
-        }
-
-        final lpColumns = await db.rawQuery('PRAGMA table_info(learned_patterns)');
-        final hasPlayTypes = lpColumns.any((c) => c['name'] == 'play_types');
-        if (!hasPlayTypes) {
-          await db.execute('ALTER TABLE learned_patterns ADD COLUMN play_types TEXT DEFAULT ""');
         }
       } catch (e) {
         print('Database upgrade v8 error: $e');
@@ -268,6 +221,32 @@ class DatabaseHelper {
         }
       } catch (e) {
         print('Database upgrade v9 error: $e');
+      }
+    }
+    if (oldVersion < 10) {
+      try {
+        await db.execute('DROP TABLE IF EXISTS learned_patterns');
+      } catch (e) {
+        print('Database upgrade v10 error: $e');
+      }
+    }
+    if (oldVersion < 11) {
+      try {
+        await _createTableIfNotExists(db, 'custom_parse_rules', '''
+          CREATE TABLE custom_parse_rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            regex_pattern TEXT NOT NULL,
+            number_group INTEGER NOT NULL DEFAULT 1,
+            multiplier_group INTEGER,
+            play_type TEXT NOT NULL,
+            play_type_name TEXT NOT NULL,
+            priority INTEGER DEFAULT 100,
+            created_at TEXT NOT NULL
+          )
+        ''');
+      } catch (e) {
+        print('Database upgrade v11 error: $e');
       }
     }
   }
@@ -925,44 +904,44 @@ class DatabaseHelper {
     }
   }
 
-  Future<List<LearnedPattern>> getAllLearnedPatterns() async {
+  Future<List<CustomParseRule>> getAllCustomParseRules() async {
     try {
       final db = await database;
-      final result = await db.query('learned_patterns', orderBy: 'priority DESC, created_at DESC');
-      return result.map((e) => LearnedPattern.fromMap(e)).toList();
+      final result = await db.query('custom_parse_rules', orderBy: 'priority DESC, created_at DESC');
+      return result.map((e) => CustomParseRule.fromMap(e)).toList();
     } catch (e) {
-      print('getAllLearnedPatterns error: $e');
+      print('getAllCustomParseRules error: $e');
       return [];
     }
   }
 
-  Future<int> insertLearnedPattern(LearnedPattern pattern) async {
+  Future<int> insertCustomParseRule(CustomParseRule rule) async {
     try {
       final db = await database;
-      return await db.insert('learned_patterns', pattern.toMap());
+      return await db.insert('custom_parse_rules', rule.toMap());
     } catch (e) {
-      print('insertLearnedPattern error: $e');
+      print('insertCustomParseRule error: $e');
       return -1;
     }
   }
 
-  Future<int> updateLearnedPattern(LearnedPattern pattern) async {
+  Future<int> updateCustomParseRule(CustomParseRule rule) async {
     try {
-      if (pattern.id == null) return 0;
+      if (rule.id == null) return 0;
       final db = await database;
-      return await db.update('learned_patterns', pattern.toMap(), where: 'id = ?', whereArgs: [pattern.id]);
+      return await db.update('custom_parse_rules', rule.toMap(), where: 'id = ?', whereArgs: [rule.id]);
     } catch (e) {
-      print('updateLearnedPattern error: $e');
+      print('updateCustomParseRule error: $e');
       return 0;
     }
   }
 
-  Future<int> deleteLearnedPattern(int id) async {
+  Future<int> deleteCustomParseRule(int id) async {
     try {
       final db = await database;
-      return await db.delete('learned_patterns', where: 'id = ?', whereArgs: [id]);
+      return await db.delete('custom_parse_rules', where: 'id = ?', whereArgs: [id]);
     } catch (e) {
-      print('deleteLearnedPattern error: $e');
+      print('deleteCustomParseRule error: $e');
       return 0;
     }
   }

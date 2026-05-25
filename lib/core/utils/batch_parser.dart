@@ -1,8 +1,7 @@
 import '../constants/play_types.dart';
 import 'package:flutter/material.dart';
-import '../../models/learned_pattern.dart';
-import 'pattern_learner.dart';
 import 'chinese_slang_preprocessor.dart';
+import '../../models/custom_parse_rule.dart';
 
 class ParsedItem {
   final String number;
@@ -1007,13 +1006,13 @@ class BatchParser {
     return code.startsWith('zq6_') || code.startsWith('zq3_');
   }
 
-  static List<ParsedItem> parse(String input, {String? forcePlayType, double defaultMultiplier = 1.0, List<LearnedPattern> learnedPatterns = const []}) {
+  static List<ParsedItem> parse(String input, {String? forcePlayType, double defaultMultiplier = 1.0, List<CustomParseRule> customRules = const []}) {
     if (input.trim().isEmpty) return [];
 
-    // 优先尝试学习到的模式 (用户教过的格式)
-    if (learnedPatterns.isNotEmpty && forcePlayType == null) {
-      final learnedResult = _tryParseLearnedPatterns(input, learnedPatterns, defaultMultiplier: defaultMultiplier);
-      if (learnedResult != null && learnedResult.isNotEmpty) return learnedResult;
+    // 优先尝试自定义规则匹配
+    if (customRules.isNotEmpty && forcePlayType == null) {
+      final customResult = _tryParseCustomRules(input, customRules, defaultMultiplier: defaultMultiplier);
+      if (customResult != null && customResult.isNotEmpty) return customResult;
     }
 
     final multiLinePosResult = _tryParseMultiLinePosition(input, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
@@ -1054,34 +1053,64 @@ class BatchParser {
     return results;
   }
 
-  static List<ParsedItem>? _tryParseLearnedPatterns(String input, List<LearnedPattern> patterns, {double defaultMultiplier = 1.0}) {
+  static List<ParsedItem>? _tryParseCustomRules(String input, List<CustomParseRule> rules, {double defaultMultiplier = 1.0}) {
     final lines = input.split(RegExp(r'[\n\r]')).where((l) => l.trim().isNotEmpty).toList();
     final results = <ParsedItem>[];
     var hasMatched = false;
 
+    // 按优先级排序，高的先匹配
+    final sortedRules = List<CustomParseRule>.from(rules)
+      ..sort((a, b) => b.priority.compareTo(a.priority));
+
     for (final line in lines) {
       final trimmed = line.trim();
-      // 先尝试学习到的模式
-      final matched = PatternLearner.tryMatchAll(trimmed, patterns, defaultMultiplier: defaultMultiplier);
-      if (matched != null && matched.isNotEmpty) {
-        results.addAll(matched);
-        hasMatched = true;
-        continue;
+      var matched = false;
+
+      for (final rule in sortedRules) {
+        try {
+          final regExp = RegExp(rule.regexPattern);
+          final match = regExp.firstMatch(trimmed);
+
+          if (match != null) {
+            final numbers = match.group(rule.numberGroup);
+            if (numbers == null || numbers.isEmpty) continue;
+
+            final multiplier = rule.multiplierGroup != null
+                ? (double.tryParse(match.group(rule.multiplierGroup!) ?? '') ?? defaultMultiplier)
+                : defaultMultiplier;
+
+            final config = PlayTypes.getByCode(rule.playType);
+            if (config != null) {
+              results.add(ParsedItem(
+                number: numbers,
+                playType: rule.playType,
+                playTypeName: rule.playTypeName,
+                multiplier: multiplier,
+                color: config.color,
+                baseAmount: config.baseAmount,
+              ));
+              matched = true;
+              hasMatched = true;
+              break;
+            }
+          }
+        } catch (e) {
+          print('Custom rule "${rule.name}" error: $e');
+          continue;
+        }
       }
 
-      // 如果学习模式不匹配，尝试默认解析
-      final items = _parseLine(trimmed, defaultMultiplier: defaultMultiplier);
-      if (items.isNotEmpty) {
-        results.addAll(items);
-        hasMatched = true;
+      if (!matched) {
+        // 如果自定义规则不匹配，尝试默认解析
+        final items = _parseLine(trimmed, defaultMultiplier: defaultMultiplier);
+        if (items.isNotEmpty) {
+          results.addAll(items);
+          hasMatched = true;
+        }
       }
     }
 
-    // 只要有任何一行被解析成功，就返回结果
-    if (hasMatched) return results;
-
-    // 如果一行都没解析成功，返回null让后续逻辑处理
-    return null;
+    return hasMatched ? results : null;
   }
 
   static List<ParsedItem> _parseLine(String line, {String? forcePlayType, double defaultMultiplier = 1.0}) {

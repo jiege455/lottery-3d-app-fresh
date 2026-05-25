@@ -6,7 +6,8 @@ import '../../../core/constants/play_types.dart';
 class PreviewList extends StatefulWidget {
   final List<ParsedItem> items;
   final void Function(int index, ParsedItem item)? onItemUpdated;
-  const PreviewList({super.key, required this.items, this.onItemUpdated});
+  final bool saveToBoth;
+  const PreviewList({super.key, required this.items, this.onItemUpdated, this.saveToBoth = false});
 
   @override
   State<PreviewList> createState() => _PreviewListState();
@@ -96,9 +97,9 @@ class _PreviewListState extends State<PreviewList> {
         width: itemWidth,
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         decoration: BoxDecoration(
-          color: AppColors.primaryLight.withAlpha(77),
+          color: widget.saveToBoth ? AppColors.warning.withAlpha(30) : AppColors.primaryLight.withAlpha(77),
           borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: AppColors.border.withAlpha(77)),
+          border: Border.all(color: widget.saveToBoth ? AppColors.warning.withAlpha(100) : AppColors.border.withAlpha(77)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -108,6 +109,18 @@ class _PreviewListState extends State<PreviewList> {
             Flexible(
               child: Text(_cleanNumber(item.number), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, fontFamily: 'monospace'), overflow: TextOverflow.ellipsis),
             ),
+            if (widget.saveToBoth)
+              Padding(
+                padding: const EdgeInsets.only(left: 2),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: AppColors.warning,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: const Text('福+体', style: TextStyle(fontSize: 7, color: Colors.white, fontWeight: FontWeight.bold)),
+                ),
+              ),
             if (!isDefaultAmount)
               Padding(
                 padding: const EdgeInsets.only(left: 1),
