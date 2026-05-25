@@ -109,6 +109,7 @@ class _MainScaffoldState extends State<MainScaffold> {
           BottomNavigationBarItem(icon: Icon(Icons.bar_chart), label: '统计'),
           BottomNavigationBarItem(icon: Icon(Icons.verified_outlined), label: '校验'),
           BottomNavigationBarItem(icon: Icon(Icons.folder_open), label: '管理'),
+          BottomNavigationBarItem(icon: Icon(Icons.construction), label: '工具'),
         ],
       ),
     );
@@ -125,6 +126,8 @@ class _MainScaffoldState extends State<MainScaffold> {
           return const check.CheckPage();
         case 3:
           return const manage.ManagePage();
+        case 4:
+          return const tools.ToolsPage();
         default:
           return const entry.EntryPage();
       }
