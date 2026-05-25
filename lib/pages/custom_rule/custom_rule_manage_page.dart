@@ -316,13 +316,13 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: testResult.startsWith('匹配成功')
+                    color: testResult!.startsWith('匹配成功')
                         ? AppColors.success.withAlpha(20)
                         : AppColors.danger.withAlpha(20),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text(testResult, style: TextStyle(
-                    color: testResult.startsWith('匹配成功') ? AppColors.success : AppColors.danger,
+                  child: Text(testResult!, style: TextStyle(
+                    color: testResult!.startsWith('匹配成功') ? AppColors.success : AppColors.danger,
                   )),
                 ),
             ],
