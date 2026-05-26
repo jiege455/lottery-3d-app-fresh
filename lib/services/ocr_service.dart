@@ -51,10 +51,11 @@ class OcrService {
 
     try {
       final bytes = await imageFile.readAsBytes();
+      final base64Image = base64Encode(bytes);
 
       final commonParams = {
         'AccessKeyId': _accessKeyId,
-        'Action': 'RecognizeGeneral',
+        'Action': 'RecognizeAllText',
         'Format': 'JSON',
         'SignatureMethod': 'HMAC-SHA1',
         'SignatureNonce': _generateNonce(),
@@ -75,10 +76,13 @@ class OcrService {
       final response = await http.post(
         uri,
         headers: {
-          'Content-Type': 'application/octet-stream',
+          'Content-Type': 'application/json',
           'Accept': 'application/json',
         },
-        body: bytes,
+        body: jsonEncode({
+          'Type': 'Advanced',
+          'Url': 'data:image/jpeg;base64,$base64Image',
+        }),
       );
 
       if (response.statusCode == 200) {
