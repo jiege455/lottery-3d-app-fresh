@@ -59,7 +59,7 @@ class OcrService {
         'SignatureMethod': 'HMAC-SHA1',
         'SignatureNonce': _generateNonce(),
         'SignatureVersion': '1.0',
-        'Timestamp': DateTime.now().toUtc().toIso8601String().replaceAll('.000', ''),
+        'Timestamp': DateTime.now().toUtc().toIso8601String().replaceAll(RegExp(r'\.\d+'), ''),
         'Version': _apiVersion,
       };
 
