@@ -187,6 +187,74 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // 快速示例选择
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryLight.withAlpha(60),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.auto_fix_high, size: 18, color: AppColors.primary),
+                          const SizedBox(width: 6),
+                          const Text('快速选择示例（点击自动填入）', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _buildPresetChip(setState, nameController, regexController, numberGroupController, multiplierGroupController, selectedPlayType, (v) => selectedPlayType = v,
+                            label: '打X倍',
+                            name: '打X倍格式',
+                            regex: r'(\d{3})打(\d+)倍',
+                            numGroup: 1, multGroup: 2, playType: 'single',
+                          ),
+                          _buildPresetChip(setState, nameController, regexController, numberGroupController, multiplierGroupController, selectedPlayType, (v) => selectedPlayType = v,
+                            label: '空格+倍数',
+                            name: '空格倍数格式',
+                            regex: r'(\d{3})\s+(\d+)倍',
+                            numGroup: 1, multGroup: 2, playType: 'single',
+                          ),
+                          _buildPresetChip(setState, nameController, regexController, numberGroupController, multiplierGroupController, selectedPlayType, (v) => selectedPlayType = v,
+                            label: 'x/X倍数',
+                            name: 'x连接倍数',
+                            regex: r'(\d{3})[xX](\d+)',
+                            numGroup: 1, multGroup: 2, playType: 'single',
+                          ),
+                          _buildPresetChip(setState, nameController, regexController, numberGroupController, multiplierGroupController, selectedPlayType, (v) => selectedPlayType = v,
+                            label: '组三+倍数',
+                            name: '组三格式',
+                            regex: r'组三(\d{3})打(\d+)倍',
+                            numGroup: 1, multGroup: 2, playType: 'g3',
+                          ),
+                          _buildPresetChip(setState, nameController, regexController, numberGroupController, multiplierGroupController, selectedPlayType, (v) => selectedPlayType = v,
+                            label: '组六+倍数',
+                            name: '组六格式',
+                            regex: r'组六(\d{3})打(\d+)倍',
+                            numGroup: 1, multGroup: 2, playType: 'g6',
+                          ),
+                          _buildPresetChip(setState, nameController, regexController, numberGroupController, multiplierGroupController, selectedPlayType, (v) => selectedPlayType = v,
+                            label: '金额格式',
+                            name: '金额格式',
+                            regex: r'(\d{3})\s*(\d+)元',
+                            numGroup: 1, multGroup: 2, playType: 'single',
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Divider(),
+                const SizedBox(height: 12),
                 TextField(
                   controller: nameController,
                   decoration: const InputDecoration(
@@ -485,6 +553,38 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
         ],
       ),
+    );
+  }
+
+  Widget _buildPresetChip(
+    StateSetter setState,
+    TextEditingController nameController,
+    TextEditingController regexController,
+    TextEditingController numberGroupController,
+    TextEditingController multiplierGroupController,
+    String currentPlayType,
+    void Function(String) onPlayTypeChanged, {
+    required String label,
+    required String name,
+    required String regex,
+    required int numGroup,
+    required int multGroup,
+    required String playType,
+  }) {
+    return ActionChip(
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      avatar: Icon(Icons.flash_on, size: 14, color: AppColors.primary),
+      backgroundColor: AppColors.primaryLight.withAlpha(40),
+      side: BorderSide(color: AppColors.primary.withAlpha(60)),
+      onPressed: () {
+        setState(() {
+          nameController.text = name;
+          regexController.text = regex;
+          numberGroupController.text = numGroup.toString();
+          multiplierGroupController.text = multGroup.toString();
+          onPlayTypeChanged(playType);
+        });
+      },
     );
   }
 
