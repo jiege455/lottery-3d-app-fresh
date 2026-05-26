@@ -119,6 +119,20 @@ class DatabaseHelper {
       )
     ''');
 
+    await db.execute('''
+      CREATE TABLE custom_parse_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        regex_pattern TEXT NOT NULL,
+        number_group INTEGER NOT NULL DEFAULT 1,
+        multiplier_group INTEGER,
+        play_type TEXT NOT NULL,
+        play_type_name TEXT NOT NULL,
+        priority INTEGER DEFAULT 100,
+        created_at TEXT NOT NULL
+      )
+    ''');
+
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
