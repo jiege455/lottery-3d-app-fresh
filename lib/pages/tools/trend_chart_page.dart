@@ -356,7 +356,6 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                 }),
                 lineTouchData: LineTouchData(
                   touchTooltipData: LineTouchTooltipData(
-                    tooltipBgColor: Colors.black87,
                     getTooltipItems: (touchedSpots) {
                       return touchedSpots.map((spot) {
                         final posName = positions[spot.barIndex];
@@ -473,7 +472,6 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                 ],
                 lineTouchData: LineTouchData(
                   touchTooltipData: LineTouchTooltipData(
-                    tooltipBgColor: Colors.black87,
                     getTooltipItems: (touchedSpots) {
                       return touchedSpots.map((spot) {
                         return LineTooltipItem(
@@ -574,7 +572,6 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                 ],
                 lineTouchData: LineTouchData(
                   touchTooltipData: LineTouchTooltipData(
-                    tooltipBgColor: Colors.black87,
                     getTooltipItems: (touchedSpots) {
                       return touchedSpots.map((spot) {
                         return LineTooltipItem(
