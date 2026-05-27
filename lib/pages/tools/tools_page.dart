@@ -5,6 +5,8 @@ import '../../core/theme/app_theme.dart';
 import '../../services/ocr_service.dart';
 import '../../widgets/toast.dart';
 import 'ocr_preview_page.dart';
+import 'trend_chart_page.dart';
+import 'number_filter_page.dart';
 
 class ToolsPage extends StatelessWidget {
   const ToolsPage({super.key});
@@ -76,6 +78,24 @@ class ToolsPage extends StatelessWidget {
               subtitle: '从相册选择图片，自动识别其中的数字',
               color: AppColors.primary,
               onTap: () => _showImageSourceDialog(context),
+            ),
+            const SizedBox(height: 12),
+            _buildToolCard(
+              context,
+              icon: Icons.show_chart,
+              title: '走势图工具',
+              subtitle: '查看历史开奖数据的走势图表',
+              color: AppColors.success,
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TrendChartPage())),
+            ),
+            const SizedBox(height: 12),
+            _buildToolCard(
+              context,
+              icon: Icons.filter_list,
+              title: '大底筛选工具',
+              subtitle: '根据条件筛选符合条件的号码组合',
+              color: AppColors.warning,
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NumberFilterPage())),
             ),
           ],
         ),
