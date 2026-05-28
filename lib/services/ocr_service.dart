@@ -6,8 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 class OcrService {
-  static const String _accessKeyId = 'LTAI5tACeDRmgitMFn2dExsP';
-  static const String _accessKeySecret = 'bY0SH0GkLym9nKWqC6sjxUI08Y6HLt';
+  static const String _accessKeyId = 'YOUR_ACCESS_KEY_ID';
+  static const String _accessKeySecret = 'YOUR_ACCESS_KEY_SECRET';
   static const String _endpoint = 'ocr-api.cn-hangzhou.aliyuncs.com';
   static const String _apiVersion = '2021-07-07';
 
