@@ -1131,6 +1131,9 @@ class BatchParser {
       if (forcePlayType == 'dan') {
         return _splitDanDigits(line, defaultMultiplier);
       }
+      if (forcePlayType == 'pos2') {
+        return _parsePos2Forced(line, defaultMultiplier);
+      }
       return _splitAndCreate(line, PlayTypes.getByCode(forcePlayType)!, defaultMultiplier);
     }
     final numGroupResult = _parseNumGroupSuffix(line, defaultMultiplier);
@@ -1157,11 +1160,7 @@ class BatchParser {
         }
       }
       if (detected == 'pos2') {
-        final posName = _extractPos2NameFromLine(line);
-        final numStr = line.replaceAll(RegExp(r'[^\d]'), '').trim();
-        if (numStr.length == 2) {
-          return [ParsedItem(number: '$posName,$numStr', playType: pc.code, playTypeName: pc.name, multiplier: defaultMultiplier, color: pc.color, baseAmount: pc.baseAmount)];
-        }
+        return _parsePos2Auto(line, pc, defaultMultiplier);
       }
       return _splitAndCreate(line, pc, defaultMultiplier);
     }
@@ -1281,6 +1280,75 @@ class BatchParser {
     return '前两位';
   }
 
+  static List<ParsedItem> _parsePos2Auto(String line, PlayTypeConfig pc, double defaultMultiplier) {
+    final mult = _extractMultiplier(line);
+    final clean = line.replaceAll(_multiplierRegex, '').trim();
+
+    final starMatch = RegExp(r'^(\d{2})[\*\-]$').firstMatch(clean);
+    if (starMatch != null) {
+      return [ParsedItem(number: '前两位,${starMatch.group(1)}', playType: pc.code, playTypeName: pc.name, multiplier: mult ?? defaultMultiplier, color: pc.color, baseAmount: pc.baseAmount)];
+    }
+
+    final starPrefixMatch = RegExp(r'^[\*\-](\d{2})$').firstMatch(clean);
+    if (starPrefixMatch != null) {
+      return [ParsedItem(number: '后两位,${starPrefixMatch.group(1)}', playType: pc.code, playTypeName: pc.name, multiplier: mult ?? defaultMultiplier, color: pc.color, baseAmount: pc.baseAmount)];
+    }
+
+    final starMidMatch = RegExp(r'^(\d)[\*\-](\d)$').firstMatch(clean);
+    if (starMidMatch != null) {
+      return [ParsedItem(number: '首尾,${starMidMatch.group(1)}${starMidMatch.group(2)}', playType: pc.code, playTypeName: pc.name, multiplier: mult ?? defaultMultiplier, color: pc.color, baseAmount: pc.baseAmount)];
+    }
+
+    final posName = _extractPos2NameFromLine(line);
+    final numStr = line.replaceAll(RegExp(r'[^\d]'), '').trim();
+    if (numStr.length == 2) {
+      return [ParsedItem(number: '$posName,$numStr', playType: pc.code, playTypeName: pc.name, multiplier: mult ?? defaultMultiplier, color: pc.color, baseAmount: pc.baseAmount)];
+    }
+
+    return _splitAndCreate(line, pc, defaultMultiplier);
+  }
+
+  static List<ParsedItem> _parsePos2Forced(String line, double defaultMultiplier) {
+    final config = PlayTypes.getByCode('pos2')!;
+    final parts = _splitContent(line);
+    final items = <ParsedItem>[];
+
+    for (final part in parts) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
+      final mult = _extractMultiplier(trimmed);
+      final clean = trimmed.replaceAll(_multiplierRegex, '').trim();
+
+      final starMatch = RegExp(r'^(\d{2})[\*\-]$').firstMatch(clean);
+      if (starMatch != null) {
+        items.add(ParsedItem(number: '前两位,${starMatch.group(1)}', playType: config.code, playTypeName: config.name, multiplier: mult ?? defaultMultiplier, color: config.color, baseAmount: config.baseAmount));
+        continue;
+      }
+
+      final starPrefixMatch = RegExp(r'^[\*\-](\d{2})$').firstMatch(clean);
+      if (starPrefixMatch != null) {
+        items.add(ParsedItem(number: '后两位,${starPrefixMatch.group(1)}', playType: config.code, playTypeName: config.name, multiplier: mult ?? defaultMultiplier, color: config.color, baseAmount: config.baseAmount));
+        continue;
+      }
+
+      final starMidMatch = RegExp(r'^(\d)[\*\-](\d)$').firstMatch(clean);
+      if (starMidMatch != null) {
+        items.add(ParsedItem(number: '首尾,${starMidMatch.group(1)}${starMidMatch.group(2)}', playType: config.code, playTypeName: config.name, multiplier: mult ?? defaultMultiplier, color: config.color, baseAmount: config.baseAmount));
+        continue;
+      }
+
+      final numStr = clean.replaceAll(RegExp(r'[^\d]'), '').trim();
+      if (numStr.length == 2) {
+        items.add(ParsedItem(number: '前两位,$numStr', playType: config.code, playTypeName: config.name, multiplier: mult ?? defaultMultiplier, color: config.color, baseAmount: config.baseAmount));
+        continue;
+      }
+
+      items.add(ParsedItem(number: clean, playType: config.code, playTypeName: config.name, multiplier: mult ?? defaultMultiplier, color: config.color, baseAmount: config.baseAmount));
+    }
+
+    return items;
+  }
+
   static String? _autoDetectPlayType(String line) {
     final clean = line.replaceAll(RegExp(r'[ *×xX]\d+\.?\d*$'), '').trim();
     if (clean == '大' || clean == '小' || clean == '大小') return 'bigsmall';
@@ -1288,6 +1356,7 @@ class BatchParser {
     if (RegExp(r'^[0-9]$').hasMatch(clean)) return 'dan';
     if (RegExp(r'^(百|十|个)位?\d$').hasMatch(clean)) return 'pos1';
     if (RegExp(r'^(前两位|后两位|首尾),\d{2}$').hasMatch(clean)) return 'pos2';
+    if (RegExp(r'^\d{2}[\*\-]$').hasMatch(clean) || RegExp(r'^[\*\-]\d{2}$').hasMatch(clean) || RegExp(r'^\d[\*\-]\d$').hasMatch(clean)) return 'pos2';
     final spanMatch = RegExp(r'^(\d)跨').firstMatch(clean);
     if (spanMatch != null) return 'span${spanMatch.group(1)}';
     if (RegExp(r'^\d{3},\d{3}$').hasMatch(clean)) {
