@@ -791,4 +791,123 @@ class _NumberFilterPageState extends State<NumberFilterPage> {
                     _applyFilter();
                   }
                 },
-                icon: Icon(_currentStep < _steps.length - 2 ? Icons.arrow_forward : Icons.filter_list
+                icon: Icon(_currentStep < _steps.length - 2 ? Icons.arrow_forward : Icons.filter_list, size: 16),
+                label: Text(_currentStep < _steps.length - 2 ? '下一步' : '开始筛选', style: const TextStyle(fontSize: 13)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  Widget _buildRangeSelector({
+    required int min,
+    required int max,
+    required int? currentMin,
+    required int? currentMax,
+    required Function(int?) onMinChanged,
+    required Function(int?) onMaxChanged,
+  }) {
+    return Row(
+      children: [
+        Expanded(
+          child: DropdownButtonFormField<int?>(
+            value: currentMin,
+            hint: const Text('最小值'),
+            items: [null, ...List.generate(max + 1, (i) => i)].map((v) => DropdownMenuItem(
+              value: v,
+              child: Text(v?.toString() ?? '不限'),
+            )).toList(),
+            onChanged: (v) => onMinChanged(v),
+            decoration: InputDecoration(
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppStyles.radiusSm)),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12),
+          child: Text('~', style: TextStyle(fontSize: 16)),
+        ),
+        Expanded(
+          child: DropdownButtonFormField<int?>(
+            value: currentMax,
+            hint: const Text('最大值'),
+            items: [null, ...List.generate(max + 1, (i) => i)].map((v) => DropdownMenuItem(
+              value: v,
+              child: Text(v?.toString() ?? '不限'),
+            )).toList(),
+            onChanged: (v) => onMaxChanged(v),
+            decoration: InputDecoration(
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppStyles.radiusSm)),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDigitGrid(Set<String> selected, Color activeColor) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: List.generate(10, (i) {
+        final digit = i.toString();
+        final isSelected = selected.contains(digit);
+        return GestureDetector(
+          onTap: () => setState(() {
+            if (isSelected) {
+              selected.remove(digit);
+            } else {
+              selected.add(digit);
+            }
+          }),
+          child: Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isSelected ? activeColor : AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: isSelected ? activeColor : AppColors.border),
+            ),
+            child: Text(digit, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: isSelected ? Colors.white : AppColors.textPrimary)),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildFormTypeSelector() {
+    final types = {'豹子': '三个数字相同', '组三': '两个数字相同', '组六': '三个数字都不同'};
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: types.entries.map((entry) {
+        final isSelected = _formTypes.contains(entry.key);
+        return FilterChip(
+          label: Text('${entry.key} (${entry.value})'),
+          selected: isSelected,
+          onSelected: (selected) => setState(() {
+            if (selected) {
+              _formTypes.add(entry.key);
+            } else {
+              _formTypes.remove(entry.key);
+            }
+          }),
+          selectedColor: AppColors.primary.withAlpha(30),
+          checkmarkColor: AppColors.primary,
+        );
+      }).toList(),
+    );
+  }
+}
