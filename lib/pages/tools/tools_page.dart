@@ -152,10 +152,10 @@ class ToolsPage extends StatelessWidget {
     );
   }
 
-  void _showImageSourceDialog(BuildContext context) {
+  void _showImageSourceDialog(BuildContext pageContext) {
     showModalBottomSheet(
-      context: context,
-      builder: (context) => SafeArea(
+      context: pageContext,
+      builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -163,8 +163,8 @@ class ToolsPage extends StatelessWidget {
               leading: Icon(Icons.photo_library, color: AppColors.primary),
               title: const Text('从相册选择'),
               onTap: () {
-                Navigator.pop(context);
-                _pickImage(context, ImageSource.gallery);
+                Navigator.pop(sheetContext);
+                _pickImage(pageContext, ImageSource.gallery);
               },
             ),
           ],
