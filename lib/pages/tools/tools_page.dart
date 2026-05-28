@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/ocr_service.dart';
 import '../../widgets/toast.dart';
@@ -11,8 +12,34 @@ import 'number_filter_page.dart';
 class ToolsPage extends StatelessWidget {
   const ToolsPage({super.key});
 
+  Future<bool> _requestPhotoPermission() async {
+    if (Platform.isAndroid) {
+      final status = await Permission.photos.request();
+      if (status.isGranted) return true;
+      if (status.isPermanentlyDenied) {
+        await openAppSettings();
+        return false;
+      }
+      return status.isGranted;
+    }
+    return true;
+  }
+
   Future<void> _pickImage(BuildContext context, ImageSource source) async {
     try {
+      debugPrint('[OCR] 开始选图流程');
+
+      if (source == ImageSource.gallery) {
+        final hasPermission = await _requestPhotoPermission();
+        if (!hasPermission) {
+          if (context.mounted) {
+            ToastUtil.error(context, '需要相册权限才能选择图片');
+          }
+          return;
+        }
+      }
+
+      debugPrint('[OCR] 权限检查通过，调用 image_picker');
       final picker = ImagePicker();
       final pickedFile = await picker.pickImage(
         source: source,
@@ -21,7 +48,12 @@ class ToolsPage extends StatelessWidget {
         imageQuality: 85,
       );
 
-      if (pickedFile == null) return;
+      debugPrint('[OCR] image_picker 返回: ${pickedFile?.path ?? 'null'}');
+
+      if (pickedFile == null) {
+        debugPrint('[OCR] 用户取消选图');
+        return;
+      }
 
       if (!context.mounted) return;
       showDialog(
@@ -30,8 +62,23 @@ class ToolsPage extends StatelessWidget {
         builder: (_) => const Center(child: CircularProgressIndicator()),
       );
 
+      debugPrint('[OCR] 开始读取文件');
       final imageFile = File(pickedFile.path);
+      if (!await imageFile.exists()) {
+        debugPrint('[OCR] 文件不存在: ${pickedFile.path}');
+        if (context.mounted) {
+          Navigator.pop(context);
+          ToastUtil.error(context, '文件不存在');
+        }
+        return;
+      }
+
+      final fileSize = await imageFile.length();
+      debugPrint('[OCR] 文件大小: $fileSize bytes');
+
+      debugPrint('[OCR] 调用 OCR 服务');
       final recognizedText = await OcrService.recognizeText(imageFile);
+      debugPrint('[OCR] OCR 返回: "$recognizedText"');
 
       if (!context.mounted) return;
       Navigator.pop(context);
@@ -51,7 +98,9 @@ class ToolsPage extends StatelessWidget {
       if (result != null && result.isNotEmpty && context.mounted) {
         ToastUtil.success(context, '已导入，请切换到录入页查看');
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('[OCR] 异常: $e');
+      debugPrint('[OCR] 堆栈: $stackTrace');
       if (!context.mounted) return;
       Navigator.pop(context);
       ToastUtil.error(context, '识别失败: $e');

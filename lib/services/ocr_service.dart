@@ -1,7 +1,7 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
@@ -14,6 +14,10 @@ class OcrService {
   static bool get isConfigured =>
       _accessKeyId != 'YOUR_ACCESS_KEY_ID' &&
       _accessKeySecret != 'YOUR_ACCESS_KEY_SECRET';
+
+  static void _log(String message) {
+    developer.log('[OCR] $message', name: 'OcrService');
+  }
 
   static String _generateNonce() {
     final random = Random.secure();
@@ -93,24 +97,31 @@ class OcrService {
   }
 
   static Future<String> recognizeText(File imageFile) async {
+    _log('开始识别，isConfigured=$isConfigured');
+
     if (!isConfigured) {
       throw Exception('请先配置阿里云 AccessKey，位置：lib/services/ocr_service.dart');
     }
 
     try {
+      _log('读取文件: ${imageFile.path}');
       final imageBytes = await imageFile.readAsBytes();
+      _log('文件大小: ${imageBytes.length} bytes');
+
       final hashedPayload = _hashSha256Bytes(imageBytes);
+      _log('SHA256: ${hashedPayload.substring(0, 16)}...');
 
       final timestamp = _buildTimestamp();
       final nonce = _generateNonce();
+      _log('Timestamp: $timestamp, Nonce: ${nonce.substring(0, 8)}...');
 
-      // Query 参数
       final queryParams = {'Type': 'Advanced'};
       final canonicalQueryString = queryParams.entries.toList()
         ..sort((a, b) => a.key.compareTo(b.key));
       final queryString = canonicalQueryString
           .map((e) => '${_percentEncode(e.key)}=${_percentEncode(e.value)}')
           .join('&');
+      _log('Query: $queryString');
 
       final headers = {
         'host': _endpoint,
@@ -121,6 +132,7 @@ class OcrService {
         'x-acs-version': _apiVersion,
       };
 
+      _log('计算 V3 签名');
       final sigResult = _computeV3Signature(
         httpMethod: 'POST',
         canonicalUri: '/',
@@ -128,6 +140,7 @@ class OcrService {
         headers: headers,
         hashedPayload: hashedPayload,
       );
+      _log('签名完成: ${sigResult['Authorization']!.substring(0, 50)}...');
 
       final requestHeaders = {
         'Authorization': sigResult['Authorization']!,
@@ -141,22 +154,33 @@ class OcrService {
         'Accept': 'application/json',
       };
 
+      final url = 'https://$_endpoint/?$queryString';
+      _log('POST $url');
+
       final response = await http.post(
-        Uri.parse('https://$_endpoint/?$queryString'),
+        Uri.parse(url),
         headers: requestHeaders,
         body: imageBytes,
       );
 
+      _log('HTTP ${response.statusCode}, body length: ${response.body.length}');
+      _log('Response: ${response.body.substring(0, response.body.length > 200 ? 200 : response.body.length)}');
+
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         if (data['Data'] != null && data['Data']['content'] != null) {
-          return data['Data']['content'] as String;
+          final content = data['Data']['content'] as String;
+          _log('识别成功，内容长度: ${content.length}');
+          return content;
         }
+        _log('Data.content 为空');
         return '';
       } else {
-        throw Exception('OCR 识别失败: ${response.statusCode} ${response.reasonPhrase}');
+        throw Exception('OCR 识别失败: ${response.statusCode} ${response.reasonPhrase}\n${response.body}');
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      _log('异常: $e');
+      _log('堆栈: $stackTrace');
       throw Exception('OCR 识别异常: $e');
     }
   }
