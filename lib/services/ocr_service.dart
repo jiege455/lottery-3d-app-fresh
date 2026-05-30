@@ -130,6 +130,7 @@ class OcrService {
         'x-acs-date': timestamp,
         'x-acs-signature-nonce': nonce,
         'x-acs-version': _apiVersion,
+        'content-type': 'application/octet-stream',
       };
 
       _log('计算 V3 签名');
@@ -150,7 +151,7 @@ class OcrService {
         'x-acs-signature-nonce': nonce,
         'x-acs-version': _apiVersion,
         'host': _endpoint,
-        'Content-Type': 'application/octet-stream',
+        'content-type': 'application/octet-stream',
         'Accept': 'application/json',
       };
 
