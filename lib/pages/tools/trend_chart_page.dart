@@ -1469,21 +1469,24 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: combinedStats.entries.toList()..sort((a, b) => b.value.compareTo(a.value)).map((e) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.primary.withAlpha(100)),
-                ),
-                child: Text(
-                  '${e.key}: ${e.value}期',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
-                ),
-              );
-            }).toList(),
-          ),
+            children: () {
+              final sorted = combinedStats.entries.toList();
+              sorted.sort((a, b) => b.value.compareTo(a.value));
+              return sorted.map((e) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryLight,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.primary.withAlpha(100)),
+                  ),
+                  child: Text(
+                    '${e.key}: ${e.value}期',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
+                  ),
+                );
+              }).toList();
+            }(),
         ],
       ),
     );
@@ -1554,24 +1557,28 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           const Divider(height: 32),
           Text('连号分析', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           const SizedBox(height: 12),
-          ...pairStats.entries.toList()..sort((a, b) => b.value.compareTo(a.value)).map((e) {
-            final color = e.key == '三连号' ? AppColors.danger : (e.key == '二连号' ? AppColors.warning : AppColors.success);
-            final percentage = total > 0 ? (e.value / total * 100) : 0;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                children: [
-                  Container(width: 12, height: 12, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
-                  const SizedBox(width: 8),
-                  Text(e.key, style: const TextStyle(fontSize: 13)),
-                  const Spacer(),
-                  Text('${e.value}期', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-                  const SizedBox(width: 8),
-                  Text('${percentage.toStringAsFixed(1)}%', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
-                ],
-              ),
-            );
-          }).toList(),
+          ...(() {
+            final sorted = pairStats.entries.toList();
+            sorted.sort((a, b) => b.value.compareTo(a.value));
+            return sorted.map((e) {
+              final color = e.key == '三连号' ? AppColors.danger : (e.key == '二连号' ? AppColors.warning : AppColors.success);
+              final percentage = total > 0 ? (e.value / total * 100) : 0;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Container(width: 12, height: 12, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
+                    const SizedBox(width: 8),
+                    Text(e.key, style: const TextStyle(fontSize: 13)),
+                    const Spacer(),
+                    Text('${e.value}期', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                    const SizedBox(width: 8),
+                    Text('${percentage.toStringAsFixed(1)}%', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
+                  ],
+                ),
+              );
+            }).toList();
+          }()),
         ],
       ),
     );
