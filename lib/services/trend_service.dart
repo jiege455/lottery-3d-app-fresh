@@ -281,7 +281,8 @@ class TrendService {
 
     for (final draw in draws.reversed) {
       if (draw.numbers.length == 3) {
-        final digits = draw.numbers.split('').map((c) => int.parse(c)).toList()..sort();
+        final digits = draw.numbers.split('').map((c) => int.parse(c)).toList();
+        digits.sort();
 
         if (digits[0] == digits[1] && digits[1] == digits[2]) {
           consecutiveTypes.add('豹子');
