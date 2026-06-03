@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:screenshot/screenshot.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/draw_record.dart';
@@ -75,16 +74,6 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
 
   Future<void> _saveChartAsImage() async {
     try {
-      final status = await Permission.storage.request();
-      if (!status.isGranted) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('需要存储权限才能保存图片')),
-          );
-        }
-        return;
-      }
-
       final Uint8List? imageBytes = await _screenshotController.capture();
       if (imageBytes == null) {
         if (mounted) {
@@ -95,15 +84,38 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         return;
       }
 
-      final directory = await getApplicationDocumentsDirectory();
+      // 保存到应用外部存储目录（Android 10+ 无需权限）
+      Directory? saveDir;
+      try {
+        saveDir = await getExternalStorageDirectory();
+      } catch (_) {}
+      saveDir ??= await getApplicationDocumentsDirectory();
+
+      final picturesDir = Directory('${saveDir.path}/走势图');
+      if (!await picturesDir.exists()) {
+        await picturesDir.create(recursive: true);
+      }
+
       final fileName = '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}.png';
-      final filePath = '${directory.path}/$fileName';
+      final filePath = '${picturesDir.path}/$fileName';
       final file = File(filePath);
       await file.writeAsBytes(imageBytes);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('图片已保存到: $filePath')),
+          SnackBar(
+            content: Text('已保存到: 走势图/$fileName'),
+            duration: const Duration(seconds: 3),
+            action: SnackBarAction(
+              label: '分享',
+              onPressed: () {
+                Share.shareXFiles(
+                  [XFile(filePath)],
+                  text: '$_lotteryName 走势图（最近$_periodCount期）',
+                );
+              },
+            ),
+          ),
         );
       }
     } catch (e) {
@@ -341,14 +353,14 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         children: [
           _buildFullHeaderCell('期号', 48),
           _buildFullHeaderCell('开奖号', 52),
-          _buildFullHeaderCell('组选0-9分布图', 280),
-          _buildFullHeaderCell('百位走势', 280),
-          _buildFullHeaderCell('十位走势', 280),
-          _buildFullHeaderCell('个位走势', 280),
+          _buildFullHeaderCell('组选0-9分布图', 200),
+          _buildFullHeaderCell('百位走势', 200),
+          _buildFullHeaderCell('十位走势', 200),
+          _buildFullHeaderCell('个位走势', 200),
           _buildFullHeaderCell('和值', 32),
-          _buildFullHeaderCell('和尾走势', 280),
+          _buildFullHeaderCell('和尾走势', 200),
           _buildFullHeaderCell('跨度', 32),
-          _buildFullHeaderCell('跨度走势', 280),
+          _buildFullHeaderCell('跨度走势', 200),
         ],
       ),
     );
@@ -380,7 +392,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
     final sumTailMiss = data['sumTailMiss'] as List<int>;
     final spanMiss = data['spanMiss'] as List<int>;
 
-    final displayIssue = issue.length > 4 ? issue.substring(issue.length - 4) : issue;
+    final displayIssue = issue.length > 4 ? issue.substring(issue.length - 3) : issue;
     final digits = [
       int.parse(numbers[0]),
       int.parse(numbers[1]),
@@ -401,18 +413,18 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         children: [
           _buildFullDataCell(displayIssue, 48),
           _buildFullDataCell(numbers, 52, isBold: true, color: Colors.blue),
-          _buildGroupDistributionCell(digits, 280),
+          _buildGroupDistributionCell(digits, 200),
           ...List.generate(3, (posIndex) {
             final posName = ['百位', '十位', '个位'][posIndex];
             final posInfo = posData[posName] as Map<String, dynamic>;
             final hitDigit = posInfo['digit'] as int;
             final missList = posMissData[posName]!;
-            return _buildPositionTrendCell(hitDigit, missList, 280, posIndex);
+            return _buildPositionTrendCell(hitDigit, missList, 200, posIndex);
           }),
           _buildFullDataCell('$sumValue', 32, color: Colors.purple),
-          _buildSumTailCell(sumTail, sumTailMiss, 280),
+          _buildSumTailCell(sumTail, sumTailMiss, 200),
           _buildFullDataCell('$span', 32, color: Colors.purple),
-          _buildSpanTrendCell(span, spanMiss, 280),
+          _buildSpanTrendCell(span, spanMiss, 200),
         ],
       ),
     );
@@ -452,7 +464,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         children: List.generate(10, (digit) {
           final isHit = uniqueDigits.contains(digit);
           return Container(
-            width: 24,
+            width: 20,
             height: 28,
             alignment: Alignment.center,
             child: isHit
@@ -485,13 +497,13 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           final isHit = digit == hitDigit;
           final missCount = missList[digit];
           return Container(
-            width: 28,
+            width: 20,
             height: 28,
             alignment: Alignment.center,
             child: isHit
                 ? Container(
-                    width: 22,
-                    height: 22,
+                    width: 18,
+                    height: 18,
                     decoration: BoxDecoration(
                       color: dotColors[posIndex],
                       shape: BoxShape.circle,
@@ -500,7 +512,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                     child: Text(
                       '$digit',
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
                       ),
@@ -532,13 +544,13 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           final isHit = digit == sumTail;
           final missCount = missList[digit];
           return Container(
-            width: 28,
+            width: 20,
             height: 28,
             alignment: Alignment.center,
             child: isHit
                 ? Container(
-                    width: 22,
-                    height: 22,
+                    width: 18,
+                    height: 18,
                     decoration: const BoxDecoration(
                       color: Colors.purple,
                       shape: BoxShape.circle,
@@ -547,7 +559,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                     child: Text(
                       '$digit',
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
                       ),
@@ -579,13 +591,13 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           final isHit = digit == span;
           final missCount = missList[digit];
           return Container(
-            width: 28,
+            width: 20,
             height: 28,
             alignment: Alignment.center,
             child: isHit
                 ? Container(
-                    width: 22,
-                    height: 22,
+                    width: 18,
+                    height: 18,
                     decoration: const BoxDecoration(
                       color: Colors.green,
                       shape: BoxShape.circle,
@@ -594,7 +606,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                     child: Text(
                       '$digit',
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
                       ),
@@ -617,7 +629,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
     return IgnorePointer(
       child: CustomPaint(
         size: Size(
-          48 + 52 + 280 * 6 + 32 * 2 + 280 * 2,
+          48 + 52 + 200 * 8 + 32 * 2,
           tableData.length * 28.0,
         ),
         painter: _FullConnectionLinePainter(tableData, posColors),
@@ -647,7 +659,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         children: List.generate(10, (digit) {
           final value = posStats[digit]![statKey] ?? 0;
           return Container(
-            width: 28,
+            width: 20,
             height: 28,
             alignment: Alignment.center,
             child: Text(
@@ -704,13 +716,13 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
             ),
           ),
           // 组选分布统计（空白占位）
-          buildEmptyCells(280),
+          buildEmptyCells(200),
           // 百位、十位、个位统计
           ...List.generate(3, (posIndex) {
             final posName = positions[posIndex];
             final posStats = stats[posName] as Map<int, Map<String, int>>;
             return Container(
-              width: 280,
+              width: 200,
               height: 28,
               decoration: BoxDecoration(
                 border: Border(right: BorderSide(color: const Color(0xFFCCCCCC), width: 0.5)),
@@ -722,7 +734,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           buildEmptyCells(32),
           // 和尾走势统计
           Container(
-            width: 280,
+            width: 200,
             height: 28,
             decoration: BoxDecoration(
               border: Border(right: BorderSide(color: const Color(0xFFCCCCCC), width: 0.5)),
@@ -733,7 +745,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           buildEmptyCells(32),
           // 跨度走势统计
           Container(
-            width: 280,
+            width: 200,
             height: 28,
             decoration: BoxDecoration(
               border: Border(right: BorderSide(color: const Color(0xFFCCCCCC), width: 0.5)),
@@ -1628,7 +1640,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                   ),
                   cells: [
                     DataCell(Text(
-                      draw.issue.length > 4 ? draw.issue.substring(draw.issue.length - 4) : draw.issue,
+                      draw.issue.length > 4 ? draw.issue.substring(draw.issue.length - 3) : draw.issue,
                       style: const TextStyle(fontSize: 11),
                     )),
                     DataCell(Text(
@@ -1776,15 +1788,15 @@ class _FullConnectionLinePainter extends CustomPainter {
     // 精确列宽定义，与表格保持一致
     const issueWidth = 48.0;
     const numbersWidth = 52.0;
-    const groupWidth = 280.0;
-    const posTrendWidth = 280.0;
+    const groupWidth = 200.0;
+    const posTrendWidth = 200.0;
     const sumValueWidth = 32.0;
-    const sumTailWidth = 280.0;
+    const sumTailWidth = 200.0;
     const spanWidth = 32.0;
-    const spanTrendWidth = 280.0;
+    const spanTrendWidth = 200.0;
 
     const rowHeight = 28.0;
-    const cellWidth = 28.0; // 走势列内部每个数字格子的宽度
+    const cellWidth = 20.0; // 走势列内部每个数字格子的宽度
 
     // 百位列起始位置 = 期号 + 开奖号 + 组选分布
     const baiweiOffset = issueWidth + numbersWidth + groupWidth;
