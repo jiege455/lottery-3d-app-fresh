@@ -43,9 +43,12 @@ jobs:
           rm -f local.properties
 
       - name: Inject OCR Secrets
+        env:
+          OCR_ACCESS_KEY_ID: ${{ secrets.OCR_ACCESS_KEY_ID }}
+          OCR_ACCESS_KEY_SECRET: ${{ secrets.OCR_ACCESS_KEY_SECRET }}
         run: |
-          sed -i "s/YOUR_ACCESS_KEY_ID/LTAI5tACeDRmgitMFn2dExsP/g" lib/services/ocr_service.dart
-          sed -i "s/YOUR_ACCESS_KEY_SECRET/bY0SH0GkLym9nKWqC6sjxUI08Y6HLt/g" lib/services/ocr_service.dart
+          sed -i "s/YOUR_ACCESS_KEY_ID/$OCR_ACCESS_KEY_ID/g" lib/services/ocr_service.dart
+          sed -i "s/YOUR_ACCESS_KEY_SECRET/$OCR_ACCESS_KEY_SECRET/g" lib/services/ocr_service.dart
           echo "OCR secrets injected successfully"
 
       - name: Get dependencies
