@@ -34,7 +34,7 @@ def hasKeystore = keystorePropertiesFile.exists() && keystoreProperties['storeFi
 
 android {
     namespace "com.jiege.lottery_3d_app"
-    compileSdk = 35
+    compileSdk = 34
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
