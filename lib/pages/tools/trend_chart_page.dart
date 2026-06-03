@@ -1486,7 +1486,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                   ),
                 );
               }).toList();
-            }(),
+            }()),
         ],
       ),
     );
