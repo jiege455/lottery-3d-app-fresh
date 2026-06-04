@@ -73,7 +73,7 @@ class BatchParser {
 
   static final RegExp _groupEntryRegex = RegExp(r'(\d{2,9})\s*组([六三63])');
 
-  static final RegExp _danTuoRegex = RegExp(r'^(\d)\s*拖\s*(\d{2,9})\s*组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(米|元)?$');
+  static final RegExp _danTuoRegex = RegExp(r'^(\d)\s*拖\s*([\d\s,，]+?)\s*组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(米|元)?[。，,.\s]*$');
 
   static final RegExp _shuangFeiRegex = RegExp(r'^双飞\s*(\d{2})\s*([*×xX]?\d*\.?\d*)\s*(米|元)?$');
 
@@ -487,7 +487,7 @@ class BatchParser {
       }
 
       final danDigit = match.group(1)!;
-      final tuoDigits = match.group(2)!.split('').toSet().toList()..sort();
+      final tuoDigits = match.group(2)!.replaceAll(RegExp(r'[^\d]'), '').split('').toSet().toList()..sort();
       final typeHint = match.group(3)!;
       final multStr = match.group(4) ?? '';
       final moneySuffix = match.group(5);
