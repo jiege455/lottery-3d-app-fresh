@@ -74,24 +74,21 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
 
   Future<void> _saveChartAsImage() async {
     try {
-      final Uint8List? imageBytes = await _screenshotController.capture();
+      // 延迟确保渲染完成再截图
+      await Future.delayed(const Duration(milliseconds: 300));
+      final Uint8List? imageBytes = await _screenshotController.capture(delay: const Duration(milliseconds: 100));
       if (imageBytes == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('截图失败')),
+            const SnackBar(content: Text('截图失败，请重试')),
           );
         }
         return;
       }
 
-      // 保存到应用外部存储目录（Android 10+ 无需权限）
-      Directory? saveDir;
-      try {
-        saveDir = await getExternalStorageDirectory();
-      } catch (_) {}
-      saveDir ??= await getApplicationDocumentsDirectory();
-
-      final picturesDir = Directory('${saveDir.path}/走势图');
+      // 保存到应用文档目录（无需权限）
+      final directory = await getApplicationDocumentsDirectory();
+      final picturesDir = Directory('${directory.path}/走势图');
       if (!await picturesDir.exists()) {
         await picturesDir.create(recursive: true);
       }
@@ -307,6 +304,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(4),
+      physics: const ClampingScrollPhysics(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -317,24 +315,27 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
             ),
           ),
           const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildFullTableHeader(),
-                Stack(
-                  children: [
-                    _buildFullConnectionLines(tableData, posColors),
-                    Column(
-                      children: List.generate(tableData.length, (index) {
-                        return _buildFullTableRow(tableData[index], index);
-                      }),
-                    ),
-                  ],
-                ),
-                _buildFullStatsRow(stats, positions),
-              ],
+          Scrollbar(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const ClampingScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildFullTableHeader(),
+                  Stack(
+                    children: [
+                      _buildFullConnectionLines(tableData, posColors),
+                      Column(
+                        children: List.generate(tableData.length, (index) {
+                          return _buildFullTableRow(tableData[index], index);
+                        }),
+                      ),
+                    ],
+                  ),
+                  _buildFullStatsRow(stats, positions),
+                ],
+              ),
             ),
           ),
         ],
