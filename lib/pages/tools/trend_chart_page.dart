@@ -27,6 +27,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
 
   final List<int> _periodOptions = [30, 50, 100, 200];
   final ScreenshotController _screenshotController = ScreenshotController();
+  final ScrollController _horizontalScrollController = ScrollController();
 
   @override
   void initState() {
@@ -38,6 +39,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
   @override
   void dispose() {
     _tabController.dispose();
+    _horizontalScrollController.dispose();
     super.dispose();
   }
 
@@ -126,11 +128,12 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
 
   Future<void> _shareChart() async {
     try {
-      final Uint8List? imageBytes = await _screenshotController.capture();
+      await Future.delayed(const Duration(milliseconds: 300));
+      final Uint8List? imageBytes = await _screenshotController.capture(delay: const Duration(milliseconds: 100));
       if (imageBytes == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('截图失败')),
+            const SnackBar(content: Text('截图失败，请重试')),
           );
         }
         return;
@@ -316,7 +319,11 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           ),
           const SizedBox(height: 8),
           Scrollbar(
+            controller: _horizontalScrollController,
+            thumbVisibility: true,
+            trackVisibility: true,
             child: SingleChildScrollView(
+              controller: _horizontalScrollController,
               scrollDirection: Axis.horizontal,
               physics: const ClampingScrollPhysics(),
               child: Column(
@@ -630,7 +637,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
     return IgnorePointer(
       child: CustomPaint(
         size: Size(
-          48 + 52 + 200 * 8 + 32 * 2,
+          48 + 52 + 200 * 6 + 32 * 2,
           tableData.length * 28.0,
         ),
         painter: _FullConnectionLinePainter(tableData, posColors),
