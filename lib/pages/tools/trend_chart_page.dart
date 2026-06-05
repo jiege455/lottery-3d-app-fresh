@@ -1380,8 +1380,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                 return PieChartSectionData(
                   color: colors[i],
                   value: count.toDouble(),
-                  title: '${entries[i].key}
-${percentage.toStringAsFixed(0)}%',
+                  title: '${entries[i].key}\n${percentage.toStringAsFixed(0)}%',
                   radius: 40,
                   titleStyle: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
                 );
@@ -1592,8 +1591,7 @@ ${percentage.toStringAsFixed(0)}%',
                   return PieChartSectionData(
                     color: colors[i],
                     value: count.toDouble(),
-                    title: '$count期
-${percentage.toStringAsFixed(1)}%',
+                    title: '$count期\n${percentage.toStringAsFixed(1)}%',
                     radius: 60,
                     titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
                   );
