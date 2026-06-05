@@ -76,9 +76,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
 
   Future<void> _saveChartAsImage() async {
     try {
-      // 延迟确保渲染完成再截图
-      await Future.delayed(const Duration(milliseconds: 300));
-      final Uint8List? imageBytes = await _screenshotController.capture(delay: const Duration(milliseconds: 100));
+      final Uint8List? imageBytes = await _captureFullChart();
       if (imageBytes == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -128,8 +126,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
 
   Future<void> _shareChart() async {
     try {
-      await Future.delayed(const Duration(milliseconds: 300));
-      final Uint8List? imageBytes = await _screenshotController.capture(delay: const Duration(milliseconds: 100));
+      final Uint8List? imageBytes = await _captureFullChart();
       if (imageBytes == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -156,6 +153,56 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         );
       }
     }
+  }
+
+  /// 使用 off-screen 渲染捕获完整走势图（不受滚动裁剪影响）
+  Future<Uint8List?> _captureFullChart() async {
+    final tableDataResult = TrendService.calculatePositionTableData(_draws);
+    final tableData = tableDataResult['tableData'] as List<Map<String, dynamic>>;
+    final stats = TrendService.calculatePositionStats(_draws);
+    final posColors = [Colors.red, Colors.blue, Colors.pink];
+
+    const tableWidth = 1364.0;
+    final contentHeight = 200.0 + tableData.length * 28.0;
+
+    return _screenshotController.captureFromWidget(
+      Container(
+        color: Colors.white,
+        child: Material(
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 8),
+                Center(
+                  child: Text(
+                    '$_lotteryName 开奖号走势图',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.red),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _buildFullTableHeader(),
+                Stack(
+                  children: [
+                    _buildFullConnectionLines(tableData, posColors),
+                    Column(
+                      children: List.generate(tableData.length, (index) {
+                        return _buildFullTableRow(tableData[index], index);
+                      }),
+                    ),
+                  ],
+                ),
+                _buildFullStatsRow(stats, ['百位', '十位', '个位']),
+              ],
+            ),
+          ),
+        ),
+      ),
+      delay: const Duration(milliseconds: 200),
+      pixelRatio: 3.0,
+      targetSize: Size(tableWidth, contentHeight),
+    );
   }
 
   @override
@@ -204,11 +251,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                     ? _buildErrorState()
                     : _draws.isEmpty
                         ? EmptyState(message: '暂无数据', icon: Icons.show_chart)
-                        : Screenshot(
-                            controller: _screenshotController,
-                            child: Container(
-                              color: Theme.of(context).scaffoldBackgroundColor,
-                              child: TabBarView(
+                        : Container(
+                            color: Theme.of(context).scaffoldBackgroundColor,
+                            child: TabBarView(
                                 controller: _tabController,
                                 children: [
                                   _buildDigitTrendChart(),
@@ -223,7 +268,6 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                                 ],
                               ),
                             ),
-                          ),
           ),
         ],
       ),
@@ -1336,7 +1380,8 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                 return PieChartSectionData(
                   color: colors[i],
                   value: count.toDouble(),
-                  title: '${entries[i].key}\n${percentage.toStringAsFixed(0)}%',
+                  title: '${entries[i].key}
+${percentage.toStringAsFixed(0)}%',
                   radius: 40,
                   titleStyle: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
                 );
@@ -1547,7 +1592,8 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                   return PieChartSectionData(
                     color: colors[i],
                     value: count.toDouble(),
-                    title: '$count期\n${percentage.toStringAsFixed(1)}%',
+                    title: '$count期
+${percentage.toStringAsFixed(1)}%',
                     radius: 60,
                     titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
                   );
