@@ -2,12 +2,14 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as img;
 
 class OcrService {
-  static const String _accessKeyId = 'LTAI5tACeDRmgitMFn2dExsP';
-  static const String _accessKeySecret = 'bY0SH0GkLym9nKWqC6sjxUI08Y6HLt';
+  static const String _accessKeyId = 'REDACTED_ACCESS_KEY_ID';
+  static const String _accessKeySecret = 'REDACTED_ACCESS_KEY_SECRET';
   static const String _endpoint = 'ocr-api.cn-hangzhou.aliyuncs.com';
   static const String _apiVersion = '2021-07-07';
 
@@ -96,6 +98,44 @@ class OcrService {
     };
   }
 
+  static Future<Uint8List> _preprocessImage(Uint8List imageBytes) async {
+    try {
+      // 解码图片
+      var image = img.decodeImage(imageBytes);
+      if (image == null) {
+        _log('图片解码失败，使用原图');
+        return imageBytes;
+      }
+
+      _log('原图尺寸: ${image.width}x${image.height}');
+
+      // 如果图片太大，等比例缩小
+      const maxDimension = 1920;
+      if (image.width > maxDimension || image.height > maxDimension) {
+        if (image.width > image.height) {
+          image = img.copyResize(image, width: maxDimension);
+        } else {
+          image = img.copyResize(image, height: maxDimension);
+        }
+        _log('缩放后尺寸: ${image.width}x${image.height}');
+      }
+
+      // 增强对比度（让数字更清晰）
+      image = img.adjustColor(image, contrast: 1.2);
+
+      // 转换为灰度图（减少干扰）
+      image = img.grayscale(image);
+
+      // 编码为JPEG
+      final processed = img.encodeJpg(image, quality: 90);
+      _log('预处理完成');
+      return Uint8List.fromList(processed);
+    } catch (e) {
+      _log('图片预处理失败: $e，使用原图');
+      return imageBytes;
+    }
+  }
+
   static Future<String> recognizeText(File imageFile) async {
     _log('开始识别，isConfigured=$isConfigured');
 
@@ -105,8 +145,12 @@ class OcrService {
 
     try {
       _log('读取文件: ${imageFile.path}');
-      final imageBytes = await imageFile.readAsBytes();
-      _log('文件大小: ${imageBytes.length} bytes');
+      var imageBytes = await imageFile.readAsBytes();
+      _log('原始文件大小: ${imageBytes.length} bytes');
+
+      // 图片预处理：压缩和增强对比度
+      imageBytes = await _preprocessImage(imageBytes);
+      _log('预处理后大小: ${imageBytes.length} bytes');
 
       final hashedPayload = _hashSha256Bytes(imageBytes);
       _log('SHA256: ${hashedPayload.substring(0, 16)}...');
@@ -115,7 +159,11 @@ class OcrService {
       final nonce = _generateNonce();
       _log('Timestamp: $timestamp, Nonce: ${nonce.substring(0, 8)}...');
 
-      final queryParams = {'Type': 'Advanced'};
+      final queryParams = {
+        'Type': 'Advanced',
+        'OutputFigure': 'false',
+        'OutputTable': 'false',
+      };
       final canonicalQueryString = queryParams.entries.toList()
         ..sort((a, b) => a.key.compareTo(b.key));
       final queryString = canonicalQueryString
