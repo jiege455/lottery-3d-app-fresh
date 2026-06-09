@@ -397,6 +397,8 @@ class _OcrPreviewPageState extends State<OcrPreviewPage> {
               Text('合计: ${_totalAmount.toStringAsFixed(2)}元', style: TextStyle(fontSize: 13, color: AppColors.danger, fontWeight: FontWeight.w600)),
             ],
           ),
+          const SizedBox(height: 4),
+          Text('点击号码可删除', style: TextStyle(fontSize: 11, color: AppColors.textLight)),
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -418,26 +420,24 @@ class _OcrPreviewPageState extends State<OcrPreviewPage> {
                       borderRadius: BorderRadius.circular(4),
                       border: Border.all(color: AppColors.border.withAlpha(77)),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('${index + 1}', style: const TextStyle(fontSize: 8, color: AppColors.textLight, fontWeight: FontWeight.w500)),
-                        const SizedBox(width: 2),
-                        Flexible(
-                          child: Text(
-                            item.number,
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, fontFamily: 'monospace'),
-                            overflow: TextOverflow.ellipsis,
+                    child: GestureDetector(
+                      onTap: () => _removeItem(index),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('${index + 1}', style: const TextStyle(fontSize: 8, color: AppColors.textLight, fontWeight: FontWeight.w500)),
+                          const SizedBox(width: 2),
+                          Flexible(
+                            child: Text(
+                              item.number,
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, fontFamily: 'monospace'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 1),
-                        Text(item.playTypeName, style: TextStyle(fontSize: 7, color: item.color, fontWeight: FontWeight.w500)),
-                        const Spacer(),
-                        GestureDetector(
-                          onTap: () => _removeItem(index),
-                          child: const Icon(Icons.close, size: 12, color: Colors.red),
-                        ),
-                      ],
+                          const SizedBox(width: 2),
+                          Text(item.playTypeName, style: TextStyle(fontSize: 7, color: item.color, fontWeight: FontWeight.w500)),
+                        ],
+                      ),
                     ),
                   );
                 }).toList(),
