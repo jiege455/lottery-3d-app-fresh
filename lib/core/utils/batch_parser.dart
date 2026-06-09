@@ -186,9 +186,12 @@ class BatchParser {
   }
 
   static String _preprocessInput(String input) {
+    // Clean PaddleOCR Markdown artifacts: backticks, ## headings, **bold**, *italic*
     var text = ChineseSlangPreprocessor.translate(input);
-    // Remove markdown and OCR artifacts: # signs from markdown
-    text = text.replaceAll(RegExp(r'#{1,6}'), ' ');
+    text = text.replaceAll('`', '');
+    text = text.replaceAll(RegExp(r'#{1,6}\s*'), ' ');
+    text = text.replaceAll(RegExp(r'\*\*(.+?)\*\*'), r'$1');
+    text = text.replaceAll(RegExp(r'(?<!\d)\*(?!\d)'), ' ');
     final lines = text.split('\n');
     final processedLines = <String>[];
     for (final line in lines) {
