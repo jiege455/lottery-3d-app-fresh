@@ -1,106 +1,29 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
-import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
 class OcrService {
-  static const String _accessKeyId = 'REDACTED_ACCESS_KEY_ID';
-  static const String _accessKeySecret = 'REDACTED_ACCESS_KEY_SECRET';
-  static const String _endpoint = 'ocr-api.cn-hangzhou.aliyuncs.com';
-  static const String _apiVersion = '2021-07-07';
+  static const String _jobUrl = 'https://paddleocr.aistudio-app.com/api/v2/ocr/jobs';
+  static const String _accessToken = 'b97b54311013efd767826470a4687da3db3e8f86';
+  static const String _model = 'PaddleOCR-VL-1.6';
+  static const Duration _pollInterval = Duration(seconds: 3);
+  static const Duration _pollTimeout = Duration(minutes: 5);
 
-  static bool get isConfigured =>
-      _accessKeyId != 'YOUR_ACCESS_KEY_ID' &&
-      _accessKeySecret != 'YOUR_ACCESS_KEY_SECRET';
+  static bool get isConfigured => _accessToken.isNotEmpty;
 
   static void _log(String message) {
     developer.log('[OCR] $message', name: 'OcrService');
   }
 
-  static String _generateNonce() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join('');
-  }
-
-  static String _buildTimestamp() {
-    return DateTime.now().toUtc().toIso8601String().replaceAll(RegExp(r'\.\d+'), '');
-  }
-
-  static String _hexEncode(List<int> bytes) {
-    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join('');
-  }
-
-  static String _percentEncode(String value) {
-    return Uri.encodeComponent(value)
-        .replaceAll('+', '%20')
-        .replaceAll('*', '%2A')
-        .replaceAll('%7E', '~');
-  }
-
-  static String _hashSha256(String data) {
-    final bytes = utf8.encode(data);
-    final digest = sha256.convert(bytes);
-    return _hexEncode(digest.bytes);
-  }
-
-  static String _hashSha256Bytes(List<int> data) {
-    final digest = sha256.convert(data);
-    return _hexEncode(digest.bytes);
-  }
-
-  static String _hmacSha256(String key, String data) {
-    final hmac = Hmac(sha256, utf8.encode(key));
-    final digest = hmac.convert(utf8.encode(data));
-    return _hexEncode(digest.bytes);
-  }
-
-  static Map<String, String> _computeV3Signature({
-    required String httpMethod,
-    required String canonicalUri,
-    required String canonicalQueryString,
-    required Map<String, String> headers,
-    required String hashedPayload,
-  }) {
-    final sortedKeys = headers.keys.toList()..sort();
-
-    final canonicalHeaders = sortedKeys
-        .map((k) => '${k.toLowerCase()}:${headers[k]!.trim()}\n')
-        .join('');
-
-    final signedHeaders = sortedKeys
-        .map((k) => k.toLowerCase())
-        .join(';');
-
-    final canonicalRequest = [
-      httpMethod.toUpperCase(),
-      canonicalUri,
-      canonicalQueryString,
-      canonicalHeaders,
-      signedHeaders,
-      hashedPayload,
-    ].join('\n');
-
-    final hashedCanonicalRequest = _hashSha256(canonicalRequest);
-    final stringToSign = 'ACS3-HMAC-SHA256\n$hashedCanonicalRequest';
-    final signature = _hmacSha256(_accessKeySecret, stringToSign);
-
-    final authorization =
-        'ACS3-HMAC-SHA256 Credential=$_accessKeyId,SignedHeaders=$signedHeaders,Signature=$signature';
-
-    return {
-      'Authorization': authorization,
-      'x-acs-content-sha256': hashedPayload,
-    };
-  }
+  static Map<String, String> get _authHeaders => {
+    'Authorization': 'bearer $_accessToken',
+  };
 
   static Future<Uint8List> _preprocessImage(Uint8List imageBytes) async {
     try {
-      // 解码图片
       var image = img.decodeImage(imageBytes);
       if (image == null) {
         _log('图片解码失败，使用原图');
@@ -109,7 +32,6 @@ class OcrService {
 
       _log('原图尺寸: ${image.width}x${image.height}');
 
-      // 如果图片太大，等比例缩小
       const maxDimension = 1920;
       if (image.width > maxDimension || image.height > maxDimension) {
         if (image.width > image.height) {
@@ -120,13 +42,9 @@ class OcrService {
         _log('缩放后尺寸: ${image.width}x${image.height}');
       }
 
-      // 增强对比度（让数字更清晰）
       image = img.adjustColor(image, contrast: 1.2);
 
-      // 转换为灰度图（减少干扰）
-      image = img.grayscale(image);
 
-      // 编码为JPEG
       final processed = img.encodeJpg(image, quality: 90);
       _log('预处理完成');
       return Uint8List.fromList(processed);
@@ -136,11 +54,129 @@ class OcrService {
     }
   }
 
+  static Future<String> _submitJob(File imageFile) async {
+    final data = {
+      'model': _model,
+      'optionalPayload': jsonEncode({
+        'useDocOrientationClassify': false,
+        'useDocUnwarping': false,
+        'useChartRecognition': false,
+      }),
+    };
+
+    final request = http.MultipartRequest('POST', Uri.parse(_jobUrl));
+    request.headers.addAll(_authHeaders);
+    data.forEach((key, value) {
+      request.fields[key] = value;
+    });
+    request.files.add(await http.MultipartFile.fromPath('file', imageFile.path));
+
+    _log('提交 OCR 任务: POST $_jobUrl');
+    final streamedResponse = await request.send();
+    final response = await http.Response.fromStream(streamedResponse);
+
+    _log('提交响应: HTTP ${response.statusCode}');
+    _log('响应体: ${response.body.substring(0, response.body.length > 500 ? 500 : response.body.length)}');
+
+    if (response.statusCode != 200) {
+      throw Exception('提交 OCR 任务失败: ${response.statusCode} ${response.reasonPhrase}\n${response.body}');
+    }
+
+    final body = jsonDecode(response.body);
+    final jobId = body['data']?['jobId'];
+    if (jobId == null) {
+      throw Exception('提交任务成功但未返回 jobId: ${response.body}');
+    }
+
+    _log('任务已提交, jobId: $jobId');
+    return jobId;
+  }
+
+  static Future<String> _pollJobResult(String jobId) async {
+    final pollUrl = '$_jobUrl/$jobId';
+    final startTime = DateTime.now();
+
+    while (true) {
+      final elapsed = DateTime.now().difference(startTime);
+      if (elapsed > _pollTimeout) {
+        throw Exception('OCR 任务超时 (${_pollTimeout.inSeconds}秒)，jobId: $jobId');
+      }
+
+      _log('轮询任务状态: GET $pollUrl');
+      final response = await http.get(Uri.parse(pollUrl), headers: _authHeaders);
+
+      if (response.statusCode != 200) {
+        throw Exception('查询任务状态失败: ${response.statusCode}');
+      }
+
+      final body = jsonDecode(response.body);
+      final state = body['data']?['state'] as String?;
+
+      _log('任务状态: $state');
+
+      if (state == 'done') {
+        final jsonUrl = body['data']?['resultUrl']?['jsonUrl'] as String?;
+        if (jsonUrl == null || jsonUrl.isEmpty) {
+          throw Exception('任务完成但未返回结果 URL');
+        }
+        _log('任务完成, jsonUrl: $jsonUrl');
+        return jsonUrl;
+      }
+
+      if (state == 'failed') {
+        final errorMsg = body['data']?['errorMsg'] ?? '未知错误';
+        throw Exception('OCR 任务失败: $errorMsg');
+      }
+
+      await Future.delayed(_pollInterval);
+    }
+  }
+
+  static Future<String> _fetchResultText(String jsonUrl) async {
+    _log('下载结果: GET $jsonUrl');
+    final response = await http.get(Uri.parse(jsonUrl));
+
+    if (response.statusCode != 200) {
+      throw Exception('下载 OCR 结果失败: ${response.statusCode}');
+    }
+
+    final lines = response.body.trim().split('\n');
+    final textParts = <String>[];
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+
+      try {
+        final jsonLine = jsonDecode(trimmed);
+        final result = jsonLine['result'];
+        if (result == null) continue;
+
+        final layoutResults = result['layoutParsingResults'] as List?;
+        if (layoutResults == null) continue;
+
+        for (final layout in layoutResults) {
+          final markdown = layout['markdown'];
+          if (markdown == null) continue;
+
+          final text = markdown['text'] as String?;
+          if (text != null && text.isNotEmpty) {
+            textParts.add(text);
+          }
+        }
+      } catch (e) {
+        _log('解析结果行失败: $e');
+      }
+    }
+
+    return textParts.join('\n');
+  }
+
   static Future<String> recognizeText(File imageFile) async {
     _log('开始识别，isConfigured=$isConfigured');
 
     if (!isConfigured) {
-      throw Exception('请先配置阿里云 AccessKey，位置：lib/services/ocr_service.dart');
+      throw Exception('请先配置 PaddleOCR Access Token，位置：lib/services/ocr_service.dart');
     }
 
     try {
@@ -148,88 +184,33 @@ class OcrService {
       var imageBytes = await imageFile.readAsBytes();
       _log('原始文件大小: ${imageBytes.length} bytes');
 
-      // 图片预处理：压缩和增强对比度
       imageBytes = await _preprocessImage(imageBytes);
       _log('预处理后大小: ${imageBytes.length} bytes');
 
-      final hashedPayload = _hashSha256Bytes(imageBytes);
-      _log('SHA256: ${hashedPayload.substring(0, 16)}...');
+      final tempDir = Directory.systemTemp;
+      final tempFile = File('${tempDir.path}/paddleocr_temp_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      await tempFile.writeAsBytes(imageBytes);
+      _log('临时文件: ${tempFile.path}');
 
-      final timestamp = _buildTimestamp();
-      final nonce = _generateNonce();
-      _log('Timestamp: $timestamp, Nonce: ${nonce.substring(0, 8)}...');
+      try {
+        final jobId = await _submitJob(tempFile);
+        final jsonUrl = await _pollJobResult(jobId);
+        final text = await _fetchResultText(jsonUrl);
 
-      final queryParams = {
-        'Type': 'Advanced',
-        'OutputFigure': 'false',
-        'OutputTable': 'false',
-      };
-      final canonicalQueryString = queryParams.entries.toList()
-        ..sort((a, b) => a.key.compareTo(b.key));
-      final queryString = canonicalQueryString
-          .map((e) => '${_percentEncode(e.key)}=${_percentEncode(e.value)}')
-          .join('&');
-      _log('Query: $queryString');
-
-      final headers = {
-        'host': _endpoint,
-        'x-acs-action': 'RecognizeAllText',
-        'x-acs-content-sha256': hashedPayload,
-        'x-acs-date': timestamp,
-        'x-acs-signature-nonce': nonce,
-        'x-acs-version': _apiVersion,
-        'content-type': 'application/octet-stream',
-      };
-
-      _log('计算 V3 签名');
-      final sigResult = _computeV3Signature(
-        httpMethod: 'POST',
-        canonicalUri: '/',
-        canonicalQueryString: queryString,
-        headers: headers,
-        hashedPayload: hashedPayload,
-      );
-      _log('签名完成: ${sigResult['Authorization']!.substring(0, 50)}...');
-
-      final requestHeaders = {
-        'Authorization': sigResult['Authorization']!,
-        'x-acs-action': 'RecognizeAllText',
-        'x-acs-content-sha256': sigResult['x-acs-content-sha256']!,
-        'x-acs-date': timestamp,
-        'x-acs-signature-nonce': nonce,
-        'x-acs-version': _apiVersion,
-        'host': _endpoint,
-        'content-type': 'application/octet-stream',
-        'Accept': 'application/json',
-      };
-
-      final url = 'https://$_endpoint/?$queryString';
-      _log('POST $url');
-
-      final response = await http.post(
-        Uri.parse(url),
-        headers: requestHeaders,
-        body: imageBytes,
-      );
-
-      _log('HTTP ${response.statusCode}, body length: ${response.body.length}');
-      _log('Response: ${response.body.substring(0, response.body.length > 200 ? 200 : response.body.length)}');
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['Data'] != null && data['Data']['content'] != null) {
-          final content = data['Data']['content'] as String;
-          _log('识别成功，内容长度: ${content.length}');
-          return content;
+        _log('识别成功，内容长度: ${text.length}');
+        return text;
+      } finally {
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+          _log('临时文件已删除');
         }
-        _log('Data.content 为空');
-        return '';
-      } else {
-        throw Exception('OCR 识别失败: ${response.statusCode} ${response.reasonPhrase}\n${response.body}');
       }
     } catch (e, stackTrace) {
       _log('异常: $e');
       _log('堆栈: $stackTrace');
+      if (e is Exception && e.toString().contains('OCR')) {
+        rethrow;
+      }
       throw Exception('OCR 识别异常: $e');
     }
   }
