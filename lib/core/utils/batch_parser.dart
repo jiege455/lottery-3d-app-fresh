@@ -186,8 +186,10 @@ class BatchParser {
   }
 
   static String _preprocessInput(String input) {
-    final translated = ChineseSlangPreprocessor.translate(input);
-    final lines = translated.split('\n');
+    var text = ChineseSlangPreprocessor.translate(input);
+    // Remove markdown and OCR artifacts: # signs from markdown
+    text = text.replaceAll(RegExp(r'#{1,6}'), ' ');
+    final lines = text.split('\n');
     final processedLines = <String>[];
     for (final line in lines) {
       var stripped = line.trim();
