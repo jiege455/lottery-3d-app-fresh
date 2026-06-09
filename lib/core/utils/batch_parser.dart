@@ -1,6 +1,7 @@
 import '../constants/play_types.dart';
 import 'package:flutter/material.dart';
 import 'chinese_slang_preprocessor.dart';
+import '../../services/ocr_service.dart';
 import '../../models/custom_parse_rule.dart';
 
 class ParsedItem {
@@ -188,6 +189,7 @@ class BatchParser {
   static String _preprocessInput(String input) {
     // Clean PaddleOCR Markdown artifacts: backticks, ## headings, **bold**, *italic*
     var text = ChineseSlangPreprocessor.translate(input);
+    text = OcrService.cleanOcrText(text);
     text = text.replaceAll('`', '');
     text = text.replaceAll(RegExp(r'#{1,6}\s*'), ' ');
     text = text.replaceAll(RegExp(r'\*\*(.+?)\*\*'), r'$1');

@@ -163,7 +163,7 @@ class OcrService {
               for (final block in parsingList) {
                 final bc = block['block_content'] as String?;
                 if (bc != null && bc.isNotEmpty) {
-                  textParts.add(_cleanOcrText(bc));
+                  textParts.add(cleanOcrText(bc));
                 }
               }
               continue;
@@ -174,7 +174,7 @@ class OcrService {
           if (markdown == null) continue;
           final text = markdown['text'] as String?;
           if (text != null && text.isNotEmpty) {
-            final cleaned = _cleanOcrText(text);
+            final cleaned = cleanOcrText(text);
             if (cleaned.isNotEmpty) {
               textParts.add(cleaned);
             }
@@ -188,7 +188,7 @@ class OcrService {
     return textParts.join('\n');
   }
 
-  static String _cleanOcrText(String text) {
+  static String cleanOcrText(String text) {
     return text
         .replaceAll(RegExp(r'<[^>]*>'), ' ')
         .replaceAll('&nbsp;', ' ')
@@ -226,6 +226,12 @@ class OcrService {
         final text = await _fetchResultText(jsonUrl);
 
         _log('识别成功，内容长度: ${text.length}');
+        // Final safety clean (defense in depth)
+        var cleaned = cleanOcrText(text);
+        if (cleaned.isNotEmpty) {
+          _log('清理后内容长度: ${cleaned.length}');
+          return cleaned;
+        }
         return text;
       } finally {
         if (await tempFile.exists()) {
