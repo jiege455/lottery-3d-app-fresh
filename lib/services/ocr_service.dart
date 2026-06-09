@@ -142,7 +142,6 @@ class OcrService {
 
     final lines = response.body.trim().split('\n');
     final textParts = <String>[];
-    var hasBlockContent = false;
 
     for (final line in lines) {
       final trimmed = line.trim();
@@ -153,31 +152,39 @@ class OcrService {
         final result = jsonLine['result'];
         if (result == null) continue;
 
-        final pruned = result['prunedResult'] as Map<String, dynamic>?;
-        if (pruned != null) {
-          final parsingList = pruned['parsing_res_list'] as List?;
-          if (parsingList != null && parsingList.isNotEmpty) {
-            for (final block in parsingList) {
-              final blockContent = block['block_content'] as String?;
-              if (blockContent != null && blockContent.isNotEmpty) {
-                textParts.add(blockContent);
-                hasBlockContent = true;
-              }
-            }
-            continue;
-          }
-        }
-
         final layoutResults = result['layoutParsingResults'] as List?;
         if (layoutResults == null) continue;
 
         for (final layout in layoutResults) {
+          // P1: clean text from prunedResult.parsing_res_list.block_content
+          // prunedResult is nested inside layout (NOT directly under result)
+          final pruned = layout['prunedResult'] as Map<String, dynamic>?;
+          if (pruned != null) {
+            final parsingList = pruned['parsing_res_list'] as List?;
+            if (parsingList != null && parsingList.isNotEmpty) {
+              for (final block in parsingList) {
+                final blockContent = block['block_content'] as String?;
+                if (blockContent != null && blockContent.isNotEmpty) {
+                  textParts.add(blockContent);
+                }
+              }
+              continue;
+            }
+          }
+
+          // Fallback: extract from markdown['text'] and strip HTML tags
           final markdown = layout['markdown'];
           if (markdown == null) continue;
 
           final text = markdown['text'] as String?;
           if (text != null && text.isNotEmpty) {
-            textParts.add(text);
+            final clean = text
+                .replaceAll(RegExp(r'<[^>]*>'), ' ')
+                .replaceAll(RegExp(r'\s+'), ' ')
+                .trim();
+            if (clean.isNotEmpty) {
+              textParts.add(clean);
+            }
           }
         }
       } catch (e) {
@@ -185,13 +192,8 @@ class OcrService {
       }
     }
 
-    var result = textParts.join('\n');
-    if (hasBlockContent) {
-      result = result.replaceAll(RegExp(r'<[^>]*>'), ' ');
-    }
-    return result;
+    return textParts.join('\n');
   }
-
   static Future<String> recognizeText(File imageFile) async {
     _log('开始识别，isConfigured=$isConfigured');
 
