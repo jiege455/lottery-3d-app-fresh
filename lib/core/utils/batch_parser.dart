@@ -192,6 +192,7 @@ class BatchParser {
     text = text.replaceAll(RegExp(r'#{1,6}\s*'), ' ');
     text = text.replaceAll(RegExp(r'\*\*(.+?)\*\*'), r'$1');
     text = text.replaceAll(RegExp(r'(?<!\d)\*(?!\d)'), ' ');
+    text = text.replaceAll(RegExp(r'<[^>]*>'), ' ');
     final lines = text.split('\n');
     final processedLines = <String>[];
     for (final line in lines) {

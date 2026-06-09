@@ -142,6 +142,7 @@ class OcrService {
 
     final lines = response.body.trim().split('\n');
     final textParts = <String>[];
+    var hasBlockContent = false;
 
     for (final line in lines) {
       final trimmed = line.trim();
@@ -151,6 +152,21 @@ class OcrService {
         final jsonLine = jsonDecode(trimmed);
         final result = jsonLine['result'];
         if (result == null) continue;
+
+        final pruned = result['prunedResult'] as Map<String, dynamic>?;
+        if (pruned != null) {
+          final parsingList = pruned['parsing_res_list'] as List?;
+          if (parsingList != null && parsingList.isNotEmpty) {
+            for (final block in parsingList) {
+              final blockContent = block['block_content'] as String?;
+              if (blockContent != null && blockContent.isNotEmpty) {
+                textParts.add(blockContent);
+                hasBlockContent = true;
+              }
+            }
+            continue;
+          }
+        }
 
         final layoutResults = result['layoutParsingResults'] as List?;
         if (layoutResults == null) continue;
@@ -169,7 +185,11 @@ class OcrService {
       }
     }
 
-    return textParts.join('\n');
+    var result = textParts.join('\n');
+    if (hasBlockContent) {
+      result = result.replaceAll(RegExp(r'<[^>]*>'), ' ');
+    }
+    return result;
   }
 
   static Future<String> recognizeText(File imageFile) async {
