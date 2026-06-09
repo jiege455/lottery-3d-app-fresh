@@ -88,16 +88,12 @@ class ToolsPage extends StatelessWidget {
         return;
       }
 
-      final result = await Navigator.push<String>(
+      await Navigator.push<bool>(
         context,
         MaterialPageRoute(
           builder: (_) => OcrPreviewPage(recognizedText: recognizedText, imagePath: imageFile.path),
         ),
       );
-
-      if (result != null && result.isNotEmpty && context.mounted) {
-        ToastUtil.success(context, '已导入，请切换到录入页查看');
-      }
     } catch (e, stackTrace) {
       debugPrint('[OCR] 异常: $e');
       debugPrint('[OCR] 堆栈: $stackTrace');

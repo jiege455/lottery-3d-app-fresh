@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/batch_parser.dart';
+import '../../core/constants/play_types.dart';
 import '../../providers/custom_parse_rule_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../providers/bet_provider.dart';
+import '../../models/bet_record.dart';
 import '../../widgets/toast.dart';
 import 'package:provider/provider.dart';
 
@@ -28,6 +31,47 @@ class _OcrPreviewPageState extends State<OcrPreviewPage> {
     super.initState();
     _textController = TextEditingController(text: widget.recognizedText);
     _parseText();
+  }
+
+  void _removeItem(int index) {
+    final item = _parsedItems[index];
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除本条'),
+        content: Text('确定删除 "${item.number}" (${item.playTypeName}) 吗？'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              setState(() {
+                _parsedItems.removeAt(index);
+              });
+              _rebuildTextFromItems();
+            },
+            child: const Text('删除', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _rebuildTextFromItems() {
+    final sb = StringBuffer();
+    for (final item in _parsedItems) {
+      if (sb.isNotEmpty) sb.write('\\n');
+      sb.write(item.number);
+      if (item.playTypeName.isNotEmpty) {
+        sb.write(' ');
+        sb.write(item.playTypeName);
+      }
+      if (item.multiplier != 1.0) {
+        sb.write('x');
+        sb.write(item.multiplier.toStringAsFixed(1));
+      }
+    }
+    _textController.text = sb.toString();
   }
 
   void _parseText() {
@@ -65,13 +109,89 @@ class _OcrPreviewPageState extends State<OcrPreviewPage> {
   }
 
   void _importToEntry() {
-    final text = _textController.text.trim();
-    if (text.isEmpty) {
+    if (_parsedItems.isEmpty) {
       ToastUtil.warning(context, '没有可导入的内容');
       return;
     }
+    _showPlayTypeSelector();
+  }
 
-    Navigator.pop(context, text);
+  void _showPlayTypeSelector() {
+    final allTypes = PlayTypes.all;
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('选择导入玩法', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              Text('${_parsedItems.length}条记录，当前自动识别玩法', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.auto_awesome, size: 16),
+                    label: const Text('保持自动识别'),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _doImport(null);
+                    },
+                  ),
+                  ...allTypes.map((pt) => ActionChip(
+                    avatar: Icon(Icons.play_arrow, size: 14, color: pt.color),
+                    label: Text(pt.name, style: TextStyle(fontSize: 12, color: pt.color)),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _doImport(pt.code);
+                    },
+                  )),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _doImport(String? forcePlayType) async {
+    if (forcePlayType != null) {
+      final config = PlayTypes.getByCode(forcePlayType);
+      if (config != null) {
+        setState(() {
+          for (final item in _parsedItems) {
+            item.playType = config.code;
+            item.playTypeName = config.name;
+            item.color = config.color;
+            item.baseAmount = config.baseAmount;
+          }
+        });
+      }
+    }
+    _rebuildTextFromItems();
+    // Directly add to bet provider
+    final betProvider = context.read<BetProvider>();
+    final batchId = DateTime.now().millisecondsSinceEpoch.toString();
+    final bets = _parsedItems.map((item) => BetRecord(
+      number: item.number,
+      playType: item.playType,
+      playTypeName: item.playTypeName,
+      multiplier: item.multiplier,
+      baseAmount: item.baseAmount,
+      lotteryType: item.lotteryType,
+      batchId: batchId,
+    )).toList();
+    await betProvider.addBetsBatch(bets);
+    if (!mounted) return;
+    ToastUtil.success(context, '已导入 ${bets.length} 条记录');
+    Navigator.pop(context, true);
   }
 
   double get _totalAmount {
@@ -310,8 +430,13 @@ class _OcrPreviewPageState extends State<OcrPreviewPage> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        const SizedBox(width: 2),
+                        const SizedBox(width: 1),
                         Text(item.playTypeName, style: TextStyle(fontSize: 7, color: item.color, fontWeight: FontWeight.w500)),
+                        const Spacer(),
+                        GestureDetector(
+                          onTap: () => _removeItem(index),
+                          child: const Icon(Icons.close, size: 12, color: Colors.red),
+                        ),
                       ],
                     ),
                   );
