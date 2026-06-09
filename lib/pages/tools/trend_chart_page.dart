@@ -218,6 +218,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       debugPrint('[TrendChart] stack: $stackTrace');
       rethrow;
     }
+  }
 
   @override
   Widget build(BuildContext context) {
