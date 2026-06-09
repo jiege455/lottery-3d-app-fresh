@@ -156,43 +156,49 @@ class OcrService {
         if (layoutResults == null) continue;
 
         for (final layout in layoutResults) {
-          // P1: clean text from prunedResult.parsing_res_list.block_content
-          // prunedResult is nested inside layout (NOT directly under result)
           final pruned = layout['prunedResult'] as Map<String, dynamic>?;
           if (pruned != null) {
             final parsingList = pruned['parsing_res_list'] as List?;
             if (parsingList != null && parsingList.isNotEmpty) {
               for (final block in parsingList) {
-                final blockContent = block['block_content'] as String?;
-                if (blockContent != null && blockContent.isNotEmpty) {
-                  textParts.add(blockContent);
+                final bc = block['block_content'] as String?;
+                if (bc != null && bc.isNotEmpty) {
+                  textParts.add(_cleanOcrText(bc));
                 }
               }
               continue;
             }
           }
 
-          // Fallback: extract from markdown['text'] and strip HTML tags
           final markdown = layout['markdown'];
           if (markdown == null) continue;
-
           final text = markdown['text'] as String?;
           if (text != null && text.isNotEmpty) {
-            final clean = text
-                .replaceAll(RegExp(r'<[^>]*>'), ' ')
-                .replaceAll(RegExp(r'\s+'), ' ')
-                .trim();
-            if (clean.isNotEmpty) {
-              textParts.add(clean);
+            final cleaned = _cleanOcrText(text);
+            if (cleaned.isNotEmpty) {
+              textParts.add(cleaned);
             }
           }
         }
-      } catch (e) {
-        _log('解析结果行失败: $e');
+      } catch (e2) {
+        _log('解析结果行失败: $e2');
       }
     }
 
     return textParts.join('\n');
+  }
+
+  static String _cleanOcrText(String text) {
+    return text
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll(RegExp(r'&#\d+;'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
   static Future<String> recognizeText(File imageFile) async {
     _log('开始识别，isConfigured=$isConfigured');
