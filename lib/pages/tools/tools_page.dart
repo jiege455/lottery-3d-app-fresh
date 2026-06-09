@@ -91,7 +91,7 @@ class ToolsPage extends StatelessWidget {
       final result = await Navigator.push<String>(
         context,
         MaterialPageRoute(
-          builder: (_) => OcrPreviewPage(recognizedText: recognizedText),
+          builder: (_) => OcrPreviewPage(recognizedText: recognizedText, imagePath: imageFile.path),
         ),
       );
 

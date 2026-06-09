@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:io';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/batch_parser.dart';
@@ -9,8 +10,9 @@ import 'package:provider/provider.dart';
 
 class OcrPreviewPage extends StatefulWidget {
   final String recognizedText;
+  final String? imagePath;
 
-  const OcrPreviewPage({super.key, required this.recognizedText});
+  const OcrPreviewPage({super.key, required this.recognizedText, this.imagePath});
 
   @override
   State<OcrPreviewPage> createState() => _OcrPreviewPageState();
@@ -88,6 +90,7 @@ class _OcrPreviewPageState extends State<OcrPreviewPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isWide = MediaQuery.of(context).size.width > 600;
     return Scaffold(
       appBar: AppBar(
         title: const Text('识别结果'),
@@ -97,21 +100,76 @@ class _OcrPreviewPageState extends State<OcrPreviewPage> {
         child: Column(
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildEditableTextSection(),
-                    const SizedBox(height: 16),
-                    _buildParsedPreviewSection(),
-                  ],
-                ),
-              ),
+              child: isWide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 2, child: _buildImageSection()),
+                        const VerticalDivider(width: 1),
+                        Expanded(
+                          flex: 3,
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildEditableTextSection(),
+                                const SizedBox(height: 12),
+                                _buildParsedPreviewSection(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildImageSection(),
+                          const SizedBox(height: 12),
+                          _buildEditableTextSection(),
+                          const SizedBox(height: 12),
+                          _buildParsedPreviewSection(),
+                        ],
+                      ),
+                    ),
             ),
             _buildBottomActions(),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildImageSection() {
+    if (widget.imagePath == null) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(AppStyles.radiusSm),
+        boxShadow: [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 4)],
+      ),
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('原图', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: InteractiveViewer(
+              maxScale: 4.0,
+              child: Image.file(
+                File(widget.imagePath!),
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, size: 48),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
