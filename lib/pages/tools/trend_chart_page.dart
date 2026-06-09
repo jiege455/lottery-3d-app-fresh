@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -72,7 +72,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
     }
   }
 
-  String get _lotteryName => _selectedLotteryType == 1 ? '福彩3D' : '排列三';
+  String get _lotteryName => _selectedLotteryType == 1 ? '福彩3D' : '排列�?;
 
   Future<void> _saveChartAsImage() async {
     try {
@@ -86,9 +86,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         return;
       }
 
-      // 保存到应用文档目录（无需权限）
+      // 保存到应用文档目录（无需权限�?
       final directory = await getApplicationDocumentsDirectory();
-      final picturesDir = Directory('${directory.path}/走势图');
+      final picturesDir = Directory('${directory.path}/走势�?);
       if (!await picturesDir.exists()) {
         await picturesDir.create(recursive: true);
       }
@@ -101,14 +101,14 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('已保存到: 走势图/$fileName'),
+            content: Text('已保存到: 走势�?$fileName'),
             duration: const Duration(seconds: 3),
             action: SnackBarAction(
               label: '分享',
               onPressed: () {
                 Share.shareXFiles(
                   [XFile(filePath)],
-                  text: '$_lotteryName 走势图（最近$_periodCount期）',
+                  text: '$_lotteryName 走势图（最�?_periodCount期）',
                 );
               },
             ),
@@ -144,7 +144,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
 
       await Share.shareXFiles(
         [XFile(filePath)],
-        text: '$_lotteryName 走势图（最近$_periodCount期）',
+        text: '$_lotteryName 走势图（最�?_periodCount期）',
       );
     } catch (e) {
       if (mounted) {
@@ -155,7 +155,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
     }
   }
 
-  /// 使用 off-screen 渲染捕获完整走势图（不受滚动裁剪影响）
+  /// 使用 off-screen 渲染捕获完整走势图（不受滚动裁剪影响�?
   Future<Uint8List?> _captureFullChart() async {
     final tableDataResult = TrendService.calculatePositionTableData(_draws);
     final tableData = tableDataResult['tableData'] as List<Map<String, dynamic>>;
@@ -165,51 +165,64 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
     const tableWidth = 1364.0;
     final contentHeight = 200.0 + tableData.length * 28.0;
 
-    return _screenshotController.captureFromWidget(
-      Container(
-        color: Colors.white,
-        child: Material(
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 8),
-                Center(
-                  child: Text(
-                    '$_lotteryName 开奖号走势图',
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.red),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _buildFullTableHeader(),
-                Stack(
+    try {
+      final result = await _screenshotController.captureFromWidget(
+        SizedBox(
+          width: tableWidth,
+          child: Container(
+            color: Colors.white,
+            child: Material(
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildFullConnectionLines(tableData, posColors),
-                    Column(
-                      children: List.generate(tableData.length, (index) {
-                        return _buildFullTableRow(tableData[index], index);
-                      }),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: Text(
+                        '$_lotteryName 开奖号走势图',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.red),
+                      ),
                     ),
+                    const SizedBox(height: 8),
+                    _buildFullTableHeader(),
+                    Stack(
+                      children: [
+                        _buildFullConnectionLines(tableData, posColors),
+                        Column(
+                          children: List.generate(tableData.length, (index) {
+                            return _buildFullTableRow(tableData[index], index);
+                          }),
+                        ),
+                      ],
+                    ),
+                    _buildFullStatsRow(stats, ['百位', '十位', '个位']),
                   ],
                 ),
-                _buildFullStatsRow(stats, ['百位', '十位', '个位']),
-              ],
+              ),
             ),
           ),
         ),
-      ),
-      delay: const Duration(milliseconds: 200),
-      pixelRatio: 3.0,
-      targetSize: Size(tableWidth, contentHeight),
-    );
-  }
+        delay: const Duration(milliseconds: 500),
+        pixelRatio: 2.0,
+        targetSize: Size(tableWidth, contentHeight),
+      );
+
+      if (result == null) {
+        debugPrint('[TrendChart] captureFromWidget returned null');
+      }
+      return result;
+    } catch (e, stackTrace) {
+      debugPrint('[TrendChart] _captureFullChart error: $e');
+      debugPrint('[TrendChart] stack: $stackTrace');
+      rethrow;
+    }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('走势图'),
+        title: const Text('走势�?),
         actions: [
           if (!_loading && _error == null && _draws.isNotEmpty) ...[
             IconButton(
@@ -230,13 +243,13 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           tabAlignment: TabAlignment.start,
           tabs: const [
             Tab(text: '基本走势'),
-            Tab(text: '和值走势'),
+            Tab(text: '和值走�?),
             Tab(text: '跨度走势'),
             Tab(text: '遗漏分析'),
             Tab(text: '冷热分析'),
             Tab(text: '大小单双'),
-            Tab(text: '012路'),
-            Tab(text: '形态分布'),
+            Tab(text: '012�?),
+            Tab(text: '形态分�?),
             Tab(text: '数据表格'),
           ],
         ),
@@ -287,7 +300,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
             child: SegmentedButton<int>(
               segments: [
                 ButtonSegment(value: 1, label: Text('福彩3D', style: TextStyle(fontSize: 12))),
-                ButtonSegment(value: 2, label: Text('排列三', style: TextStyle(fontSize: 12))),
+                ButtonSegment(value: 2, label: Text('排列�?, style: TextStyle(fontSize: 12))),
               ],
               selected: {_selectedLotteryType},
               onSelectionChanged: (set) {
@@ -303,7 +316,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
             underline: const SizedBox(),
             items: _periodOptions.map((v) => DropdownMenuItem(
               value: v,
-              child: Text('${v}期', style: const TextStyle(fontSize: 13)),
+              child: Text('${v}�?, style: const TextStyle(fontSize: 13)),
             )).toList(),
             onChanged: (v) {
               if (v != null) {
@@ -357,7 +370,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         children: [
           Center(
             child: Text(
-              '$_lotteryName 开奖号走势图',
+              '$_lotteryName 开奖号走势�?,
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.red),
             ),
           ),
@@ -405,11 +418,11 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         children: [
           _buildFullHeaderCell('期号', 48),
           _buildFullHeaderCell('开奖号', 52),
-          _buildFullHeaderCell('组选0-9分布图', 200),
+          _buildFullHeaderCell('组�?-9分布�?, 200),
           _buildFullHeaderCell('百位走势', 200),
           _buildFullHeaderCell('十位走势', 200),
           _buildFullHeaderCell('个位走势', 200),
-          _buildFullHeaderCell('和值', 32),
+          _buildFullHeaderCell('和�?, 32),
           _buildFullHeaderCell('和尾走势', 200),
           _buildFullHeaderCell('跨度', 32),
           _buildFullHeaderCell('跨度走势', 200),
@@ -693,19 +706,19 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
     return Column(
       children: [
         _buildFullStatsSection('出现次数', stats, positions),
-        _buildFullStatsSection('最大遗漏', stats, positions),
+        _buildFullStatsSection('最大遗�?, stats, positions),
         _buildFullStatsSection('当前遗漏', stats, positions),
-        _buildFullStatsSection('最大连出', stats, positions),
+        _buildFullStatsSection('最大连�?, stats, positions),
       ],
     );
   }
 
   Widget _buildFullStatsSection(String title, Map<String, dynamic> stats, List<String> positions) {
     final statKey = title == '出现次数' ? 'count' :
-                    title == '最大遗漏' ? 'maxMiss' :
+                    title == '最大遗�? ? 'maxMiss' :
                     title == '当前遗漏' ? 'currentMiss' : 'maxConsecutive';
 
-    // 辅助方法：构建10个数字的统计行
+    // 辅助方法：构�?0个数字的统计�?
     Widget buildStatCells(Map<int, Map<String, int>> posStats) {
       return Row(
         children: List.generate(10, (digit) {
@@ -729,7 +742,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       );
     }
 
-    // 辅助方法：构建空占位行
+    // 辅助方法：构建空占位�?
     Widget buildEmptyCells(double width) {
       return Container(
         width: width,
@@ -767,9 +780,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
               style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.black87),
             ),
           ),
-          // 组选分布统计（空白占位）
+          // 组选分布统计（空白占位�?
           buildEmptyCells(200),
-          // 百位、十位、个位统计
+          // 百位、十位、个位统�?
           ...List.generate(3, (posIndex) {
             final posName = positions[posIndex];
             final posStats = stats[posName] as Map<int, Map<String, int>>;
@@ -782,7 +795,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
               child: buildStatCells(posStats),
             );
           }),
-          // 和值（空白占位）
+          // 和值（空白占位�?
           buildEmptyCells(32),
           // 和尾走势统计
           Container(
@@ -818,9 +831,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$_lotteryName 和值走势图（最近$_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          Text('$_lotteryName 和值走势图（最�?_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          Text('和值范围: 0-27', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          Text('和值范�? 0-27', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           const SizedBox(height: 16),
           SizedBox(
             height: 280,
@@ -895,7 +908,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                     getTooltipItems: (touchedSpots) {
                       return touchedSpots.map((spot) {
                         return LineTooltipItem(
-                          '和值: ${spot.y.toInt()}',
+                          '和�? ${spot.y.toInt()}',
                           const TextStyle(color: AppColors.primary, fontSize: 12),
                         );
                       }).toList();
@@ -967,7 +980,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$_lotteryName 跨度走势图（最近$_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          Text('$_lotteryName 跨度走势图（最�?_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           Text('跨度范围: 0-9', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           const SizedBox(height: 16),
@@ -1069,9 +1082,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$_lotteryName 遗漏分析（最近$_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          Text('$_lotteryName 遗漏分析（最�?_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          Text('当前各号码遗漏期数', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          Text('当前各号码遗漏期�?, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           const SizedBox(height: 16),
           ...List.generate(3, (posIndex) {
             final posData = missingData[posIndex];
@@ -1154,7 +1167,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color),
                           ),
                           Text(
-                            '${miss}期',
+                            '${miss}�?,
                             style: TextStyle(fontSize: 9, color: color.withAlpha(179)),
                           ),
                         ],
@@ -1181,7 +1194,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$_lotteryName 冷热分析（最近$_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          Text('$_lotteryName 冷热分析（最�?_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           Text('热号(高频) / 温号(中频) / 冷号(低频)', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           const SizedBox(height: 16),
@@ -1316,17 +1329,17 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$_lotteryName 大小单双走势（最近$_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          Text('$_lotteryName 大小单双走势（最�?_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          Text('大(5-9) / 小(0-4) / 奇 / 偶', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          Text('�?5-9) / �?0-4) / �?/ �?, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           const SizedBox(height: 16),
           ...List.generate(3, (posIndex) {
             final posName = positions[posIndex];
             final sizeList = sizeTrend[posName]!;
             final oddEvenList = oddEvenTrend[posName]!;
 
-            final sizeStats = <String, int>{'大': 0, '小': 0};
-            final oddEvenStats = <String, int>{'奇': 0, '偶': 0};
+            final sizeStats = <String, int>{'�?: 0, '�?: 0};
+            final oddEvenStats = <String, int>{'�?: 0, '�?: 0};
 
             for (final s in sizeList) sizeStats[s] = sizeStats[s]! + 1;
             for (final s in oddEvenList) oddEvenStats[s] = oddEvenStats[s]! + 1;
@@ -1348,9 +1361,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                   ],
                 ),
                 const SizedBox(height: 12),
-                _buildTrendSequence('$posName 大小走势', sizeList, {'大': AppColors.danger, '小': AppColors.primary}),
+                _buildTrendSequence('$posName 大小走势', sizeList, {'�?: AppColors.danger, '�?: AppColors.primary}),
                 const SizedBox(height: 8),
-                _buildTrendSequence('$posName 奇偶走势', oddEvenList, {'奇': AppColors.warning, '偶': AppColors.success}),
+                _buildTrendSequence('$posName 奇偶走势', oddEvenList, {'�?: AppColors.warning, '�?: AppColors.success}),
                 if (posIndex < 2) const Divider(height: 32),
               ],
             );
@@ -1395,7 +1408,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
             children: [
               Container(width: 8, height: 8, decoration: BoxDecoration(color: colors[i], borderRadius: BorderRadius.circular(2))),
               const SizedBox(width: 4),
-              Text('${entries[i].key}: ${entries[i].value}期', style: TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+              Text('${entries[i].key}: ${entries[i].value}�?, style: TextStyle(fontSize: 10, color: AppColors.textSecondary)),
             ],
           );
         }),
@@ -1455,9 +1468,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$_lotteryName 012路走势（最近$_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          Text('$_lotteryName 012路走势（最�?_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          Text('0路(0,3,6,9) / 1路(1,4,7) / 2路(2,5,8)', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          Text('0�?0,3,6,9) / 1�?1,4,7) / 2�?2,5,8)', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           const SizedBox(height: 16),
           ...List.generate(3, (posIndex) {
             final posName = positions[posIndex];
@@ -1482,7 +1495,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                             showTitles: true,
                             interval: 1,
                             getTitlesWidget: (value, meta) => Text(
-                              '${value.toInt()}路',
+                              '${value.toInt()}�?,
                               style: const TextStyle(fontSize: 10, color: AppColors.textLight),
                             ),
                           ),
@@ -1518,7 +1531,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                   ),
                 ),
                 const SizedBox(height: 8),
-                _buildTrendSequence('$posName 012路走势', routeList.map((r) => r.toString()).toList(), {
+                _buildTrendSequence('$posName 012路走�?, routeList.map((r) => r.toString()).toList(), {
                   '0': routeColors[0],
                   '1': routeColors[1],
                   '2': routeColors[2],
@@ -1528,7 +1541,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
             );
           }),
           const SizedBox(height: 16),
-          Text('组合012路分布', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          Text('组合012路分�?, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -1545,7 +1558,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                     border: Border.all(color: AppColors.primary.withAlpha(100)),
                   ),
                   child: Text(
-                    '${e.key}: ${e.value}期',
+                    '${e.key}: ${e.value}�?,
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
                   ),
                 );
@@ -1575,9 +1588,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$_lotteryName 形态分布（最近$_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          Text('$_lotteryName 形态分布（最�?_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          Text('总计: $total 期', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          Text('总计: $total �?, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           const SizedBox(height: 24),
           SizedBox(
             height: 200,
@@ -1611,7 +1624,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                   const SizedBox(width: 12),
                   Text(formTypes[i], style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                   const Spacer(),
-                  Text('$count 期', style: TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+                  Text('$count �?, style: TextStyle(fontSize: 14, color: AppColors.textSecondary)),
                   const SizedBox(width: 12),
                   Text('${percentage.toStringAsFixed(1)}%', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: colors[i])),
                 ],
@@ -1625,7 +1638,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
             final sorted = pairStats.entries.toList();
             sorted.sort((a, b) => b.value.compareTo(a.value));
             return sorted.map((e) {
-              final color = e.key == '三连号' ? AppColors.danger : (e.key == '二连号' ? AppColors.warning : AppColors.success);
+              final color = e.key == '三连�? ? AppColors.danger : (e.key == '二连�? ? AppColors.warning : AppColors.success);
               final percentage = total > 0 ? (e.value / total * 100) : 0;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -1635,7 +1648,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                     const SizedBox(width: 8),
                     Text(e.key, style: const TextStyle(fontSize: 13)),
                     const Spacer(),
-                    Text('${e.value}期', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                    Text('${e.value}�?, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                     const SizedBox(width: 8),
                     Text('${percentage.toStringAsFixed(1)}%', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
                   ],
@@ -1658,9 +1671,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$_lotteryName 开奖数据明细（最近$_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          Text('$_lotteryName 开奖数据明细（最�?_periodCount期）', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          Text('号码分布热力图：红色表示该号码出现', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          Text('号码分布热力图：红色表示该号码出�?, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           const SizedBox(height: 16),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -1678,9 +1691,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                     child: Text('$i', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   ),
                 )),
-                const DataColumn(label: Text('和值', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+                const DataColumn(label: Text('和�?, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
                 const DataColumn(label: Text('跨度', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
-                const DataColumn(label: Text('形态', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+                const DataColumn(label: Text('形�?, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
               ],
               rows: List.generate(reversedDraws.length, (index) {
                 final draw = reversedDraws[index];
@@ -1814,7 +1827,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
               SizedBox(
                 width: 80,
                 child: Text(
-                  '$count次 (${percentage.toStringAsFixed(1)}%)',
+                  '$count�?(${percentage.toStringAsFixed(1)}%)',
                   style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   textAlign: TextAlign.right,
                 ),
@@ -1837,7 +1850,7 @@ class _FullConnectionLinePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (tableData.length < 2) return;
 
-    // 精确列宽定义，与表格保持一致
+    // 精确列宽定义，与表格保持一�?
     const issueWidth = 48.0;
     const numbersWidth = 52.0;
     const groupWidth = 200.0;
@@ -1850,18 +1863,18 @@ class _FullConnectionLinePainter extends CustomPainter {
     const rowHeight = 28.0;
     const cellWidth = 20.0; // 走势列内部每个数字格子的宽度
 
-    // 百位列起始位置 = 期号 + 开奖号 + 组选分布
+    // 百位列起始位�?= 期号 + 开奖号 + 组选分�?
     const baiweiOffset = issueWidth + numbersWidth + groupWidth;
-    // 十位列起始位置
+    // 十位列起始位�?
     const shiweiOffset = baiweiOffset + posTrendWidth;
-    // 个位列起始位置
+    // 个位列起始位�?
     const geweiOffset = shiweiOffset + posTrendWidth;
-    // 和尾列起始位置 = 期号 + 开奖号 + 组选 + 百位 + 十位 + 个位 + 和值
+    // 和尾列起始位�?= 期号 + 开奖号 + 组�?+ 百位 + 十位 + 个位 + 和�?
     const sumTailOffset = issueWidth + numbersWidth + groupWidth + posTrendWidth * 3 + sumValueWidth;
-    // 跨度列起始位置 = 和尾偏移 + 和尾宽 + 跨度值宽
+    // 跨度列起始位�?= 和尾偏移 + 和尾�?+ 跨度值宽
     const spanOffset = sumTailOffset + sumTailWidth + spanWidth;
 
-    // 画百位、十位、个位连线
+    // 画百位、十位、个位连�?
     for (var posIndex = 0; posIndex < 3; posIndex++) {
       final paint = Paint()
         ..color = posColors[posIndex]
