@@ -193,6 +193,12 @@ class BatchParser {
     text = text.replaceAll(RegExp(r'\*\*(.+?)\*\*'), r'$1');
     text = text.replaceAll(RegExp(r'(?<!\d)\*(?!\d)'), ' ');
     text = text.replaceAll(RegExp(r'<[^>]*>'), ' ');
+    text = text.replaceAll('&nbsp;', ' ');
+    text = text.replaceAll('&amp;', '&');
+    text = text.replaceAll('&lt;', '<');
+    text = text.replaceAll('&gt;', '>');
+    text = text.replaceAll('&quot;', '"');
+    text = text.replaceAll('&#\d+;', ' ');
     final lines = text.split('\n');
     final processedLines = <String>[];
     for (final line in lines) {
