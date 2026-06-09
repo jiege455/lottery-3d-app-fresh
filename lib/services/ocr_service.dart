@@ -140,7 +140,9 @@ class OcrService {
       throw Exception('下载 OCR 结果失败: ${response.statusCode}');
     }
 
-    final lines = response.body.trim().split('\n');
+    // Explicit UTF-8 decode to prevent mojibake
+    final body = utf8.decode(response.bodyBytes);
+    final lines = body.trim().split('\n');
     final textParts = <String>[];
 
     for (final line in lines) {
