@@ -38,6 +38,8 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   bool _onlyRemaining = false;
   // 导出操作是否正在进行中
   bool _isExporting = false;
+  // 用户自定义的导出倍数（key=记录ID，value=自定义导出倍数），未设置则默认导出全部剩余
+  final Map<int, double> _customExportMultipliers = {};
 
   @override
   void initState() {
@@ -168,15 +170,15 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       return;
     }
 
-    // 收集勾选记录及其导出倍数（从输入框读取）
+    // 收集勾选记录及其导出倍数
+    // 优先使用用户通过"统一设置倍数"设置的自定义值，未设置则默认导出全部剩余倍数
     final exportBets = <BetRecord>[];
     final exportMultipliers = <int, double>{};
     for (final bet in _filteredBets) {
       if (bet.id == null) continue;
       if (!_selectedIds.contains(bet.id)) continue;
-      // 默认导出全部剩余倍数
       exportBets.add(bet);
-      exportMultipliers[bet.id!] = bet.remainingMultiplier;
+      exportMultipliers[bet.id!] = _customExportMultipliers[bet.id] ?? bet.remainingMultiplier;
     }
 
     if (exportBets.isEmpty) {
@@ -301,10 +303,15 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
           break;
       }
 
-      // 复制到剪贴板模式：直接复制文本
+      // 复制到剪贴板模式：直接复制文本，然后更新数据库
       if (mode == ExportMode.copy) {
         await Clipboard.setData(ClipboardData(text: content));
-        if (mounted) ToastUtil.success(context, '已复制到剪贴板');
+        // 更新数据库：每条记录的已导出倍数累加本次导出值
+        await _updateExportedMultipliers(exportBets, exportMultipliers);
+        if (mounted) {
+          ToastUtil.success(context, '已复制到剪贴板');
+          _clearExportState();
+        }
         setState(() => _isExporting = false);
         return;
       }
@@ -317,7 +324,12 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       // 调用系统分享组件分享文件
       await Share.shareXFiles([XFile(file.path, mimeType: mimeType)], text: '倍数导出');
 
-      if (mounted) ToastUtil.success(context, '导出成功');
+      // 分享完成后更新数据库已导出倍数
+      await _updateExportedMultipliers(exportBets, exportMultipliers);
+      if (mounted) {
+        ToastUtil.success(context, '导出成功');
+        _clearExportState();
+      }
     } catch (e) {
       if (mounted) ToastUtil.error(context, '导出失败: $e');
     } finally {
@@ -384,7 +396,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     );
   }
 
-  /// 应用统一导出倍数到所有勾选记录（在列表中显示一个标记，表示已设置导出倍数）
+  /// 应用统一导出倍数到所有勾选记录，写入 _customExportMultipliers
   void _applyBatchExport() {
     final valueText = _batchExportCtrl.text.trim();
     if (valueText.isEmpty) {
@@ -396,18 +408,57 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       ToastUtil.warning(context, '请输入有效的正数倍数');
       return;
     }
-    // 批量设置只是给出一个提示，实际导出时仍然以剩余倍数为准
-    // 这里暂时只提示用户，因为复杂的批量倍数输入需要额外的UI
+    setState(() {
+      for (final id in _selectedIds) {
+        _customExportMultipliers[id] = value;
+      }
+    });
     ToastUtil.success(context, '已设置 ${_selectedIds.length} 条记录统一导出 $valueText 倍');
+  }
+
+  /// 更新数据库中已导出倍数，并刷新页面数据
+  Future<void> _updateExportedMultipliers(List<BetRecord> exportBets, Map<int, double> exportMultipliers) async {
+    final betProvider = Provider.of<BetProvider>(context, listen: false);
+    for (final bet in exportBets) {
+      if (bet.id == null) continue;
+      final exportValue = exportMultipliers[bet.id] ?? 0;
+      // 本次实际导出值不能超过剩余倍数
+      final actualExport = exportValue.clamp(0, bet.remainingMultiplier);
+      if (actualExport > 0.001) {
+        final newExported = bet.exportedMultiplier + actualExport;
+        await betProvider.updateBetExportedMultiplier(bet.id!, newExported);
+      }
+    }
+    _loadData(); // 刷新页面数据以反映最新状态
+  }
+
+  /// 清空导出相关状态（勾选、自定义倍数）
+  void _clearExportState() {
+    setState(() {
+      _selectedIds.clear();
+      _customExportMultipliers.clear();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 检测Provider数据是否有变化（通过比较第一条记录的已导出倍数），有变化则刷新
+    final provider = Provider.of<BetProvider>(context);
+    if (_allBets.isNotEmpty && provider.bets.isNotEmpty) {
+      final firstLocal = _allBets.first;
+      final firstProvider = provider.bets.firstWhere(
+        (b) => b.id == firstLocal.id,
+        orElse: () => firstLocal,
+      );
+      if (firstProvider.exportedMultiplier != firstLocal.exportedMultiplier) {
+        _loadData();
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    // 监听Provider变化，当数据更新时重新加载
-    final provider = Provider.of<BetProvider>(context);
-    if (provider.bets.length != _allBets.length) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
-    }
 
     return Scaffold(
       appBar: AppBar(
@@ -419,15 +470,16 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
           TextButton(
             onPressed: () {
               setState(() {
-                if (_selectedIds.length == _filteredBets.where((b) => !_isFullyExported(b)).length) {
+                final selectable = _filteredBets.where((b) => !_isFullyExported(b) && b.id != null).toList();
+                if (_selectedIds.length == selectable.length) {
                   _selectedIds.clear();
                 } else {
-                  _selectedIds.addAll(_filteredBets.where((b) => !_isFullyExported(b)).map((b) => b.id!).toSet());
+                  _selectedIds.addAll(selectable.map((b) => b.id!).toSet());
                 }
               });
             },
             child: Text(
-              _selectedIds.length == _filteredBets.where((b) => !_isFullyExported(b)).length ? '取消全选' : '全选',
+              _selectedIds.length == _filteredBets.where((b) => !_isFullyExported(b) && b.id != null).length ? '取消全选' : '全选',
               style: const TextStyle(color: Colors.white),
             ),
           ),
