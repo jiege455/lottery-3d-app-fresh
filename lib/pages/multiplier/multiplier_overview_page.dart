@@ -11,7 +11,8 @@ import '../../models/bet_record.dart';
 import '../../providers/bet_provider.dart';
 import '../../widgets/toast.dart';
 
-/// 倍数总览页面：跨批次显示所有号码的倍数状态，支持筛选、排序、批量勾选和导出
+/// 倍数总览页面：跨批次显示所有号码的倍数状态，支持筛选、排序、批量勾选和提取
+/// 核心逻辑：用户设置"留下多少倍"，系统自动计算每条记录要提取多少倍 = 剩余 - 留下
 class MultiplierOverviewPage extends StatefulWidget {
   const MultiplierOverviewPage({super.key});
 
@@ -30,16 +31,16 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   final _minCtrl = TextEditingController();
   // 最大剩余倍数筛选值输入控制器
   final _maxCtrl = TextEditingController();
-  // 统一设置导出倍数的输入控制器
-  final _batchExportCtrl = TextEditingController();
+  // 统一设置留下倍数的输入控制器
+  final _batchKeepCtrl = TextEditingController();
   // 当前排序方式：true=从高到低，false=从低到高
   bool _sortDesc = true;
   // 是否只显示有剩余倍数的记录
   bool _onlyRemaining = false;
   // 导出操作是否正在进行中
   bool _isExporting = false;
-  // 用户自定义的导出倍数（key=记录ID，value=自定义导出倍数），未设置则默认导出全部剩余
-  final Map<int, double> _customExportMultipliers = {};
+  // 用户统一设置的留下倍数（默认0=全部提取）
+  double _batchKeepMultiplier = 0;
 
   @override
   void initState() {
@@ -55,7 +56,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     // 释放所有TextEditingController，防止内存泄漏
     _minCtrl.dispose();
     _maxCtrl.dispose();
-    _batchExportCtrl.dispose();
+    _batchKeepCtrl.dispose();
     super.dispose();
   }
 
@@ -134,32 +135,45 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   /// 判断某条记录是否已完全导出（剩余倍数接近0）
   bool _isFullyExported(BetRecord bet) => bet.remainingMultiplier <= 0.001;
 
-  /// 构建导出文本内容（出票格式：每行多条横向排列）
-  String _buildExportText(List<BetRecord> exportBets, Map<int, double> exportMultipliers, int perLine) {
-    final lines = <String>[];
-    final sb = StringBuffer();
-    for (var i = 0; i < exportBets.length; i++) {
-      final bet = exportBets[i];
+  /// 计算本次提取倍数 = 剩余 - 设置留下（最小为0）
+  double _calcExportMultiplier(BetRecord bet) {
+    return (bet.remainingMultiplier - _batchKeepMultiplier).clamp(0, bet.remainingMultiplier);
+  }
+
+  /// 构建导出文本内容（合并相同玩法+倍数的号码，每行最多5个号码）
+  String _buildExportText(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
+    // 按"玩法_倍数"分组，把相同玩法和相同提取倍数的号码合并在一行
+    final groups = <String, List<String>>{};
+    for (final bet in exportBets) {
       final mult = exportMultipliers[bet.id] ?? 0;
-      // 每条记录格式：号码 玩法 X倍
-      sb.write('${bet.number} ${bet.playTypeName} ${mult.toStringAsFixed(0)}倍');
-      // 每条之间用4个空格分隔
-      if ((i + 1) % perLine == 0 || i == exportBets.length - 1) {
-        lines.add(sb.toString());
-        sb.clear();
-      } else {
-        sb.write('    ');
-      }
+      if (mult <= 0.001) continue; // 跳过提取为0的记录
+      final key = '${bet.playTypeName}_${mult.toStringAsFixed(0)}';
+      groups.putIfAbsent(key, () => []).add(bet.number);
     }
+
+    final lines = <String>[];
+    groups.forEach((key, numbers) {
+      final parts = key.split('_');
+      final playType = parts[0];
+      final mult = parts[1];
+      // 每行最多5个号码，超出则换行
+      for (var i = 0; i < numbers.length; i += 5) {
+        final batch = numbers.sublist(i, (i + 5).clamp(0, numbers.length));
+        lines.add('${batch.join(' ')}  $playType  ${mult}倍');
+      }
+    });
+
     return lines.join('\n');
   }
 
   /// 构建CSV格式导出内容
   String _buildExportCsv(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
-    final lines = <String>['号码,玩法,导出倍数'];
+    final lines = <String>['号码,玩法,提取倍数'];
     for (final bet in exportBets) {
       final mult = exportMultipliers[bet.id] ?? 0;
-      lines.add('${bet.number},${bet.playTypeName},${mult.toStringAsFixed(1)}');
+      if (mult > 0.001) {
+        lines.add('${bet.number},${bet.playTypeName},${mult.toStringAsFixed(1)}');
+      }
     }
     return lines.join('\n');
   }
@@ -171,25 +185,19 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       return;
     }
 
-    // 收集勾选记录及其导出倍数
-    // 优先使用用户通过"统一设置倍数"设置的自定义值（限制不超过剩余倍数），未设置则默认导出全部剩余倍数
+    // 收集勾选记录并计算每条的本提取倍数（基于"留下倍数"设置）
     final exportBets = <BetRecord>[];
     final exportMultipliers = <int, double>{};
     for (final bet in _filteredBets) {
       if (bet.id == null) continue;
       if (!_selectedIds.contains(bet.id)) continue;
       exportBets.add(bet);
-      final custom = _customExportMultipliers[bet.id];
-      if (custom != null) {
-        // 自定义导出倍数不能超过该记录的剩余可用倍数，确保导出文本和实际扣减一致
-        exportMultipliers[bet.id!] = custom.clamp(0, bet.remainingMultiplier);
-      } else {
-        exportMultipliers[bet.id!] = bet.remainingMultiplier;
-      }
+      final exportMult = _calcExportMultiplier(bet);
+      exportMultipliers[bet.id!] = exportMult;
     }
 
     if (exportBets.isEmpty) {
-      ToastUtil.warning(context, '勾选的记录中没有可导出的');
+      ToastUtil.warning(context, '勾选的记录中没有可提取的');
       return;
     }
 
@@ -204,24 +212,24 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('选择导出方式', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const Text('选择提取方式', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 16),
                 ListTile(
                   leading: const Icon(Icons.content_copy, color: AppColors.primary),
                   title: const Text('复制到剪贴板'),
-                  subtitle: const Text('每行3条，直接复制粘贴'),
+                  subtitle: const Text('合并相同倍数号码，直接复制粘贴'),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _doExport(exportBets, exportMultipliers, ExportMode.copy, perLine: 3);
+                    _doExport(exportBets, exportMultipliers, ExportMode.copy);
                   },
                 ),
                 ListTile(
                   leading: const Icon(Icons.text_snippet, color: AppColors.primary),
                   title: const Text('导出 TXT 文件'),
-                  subtitle: const Text('可选择每行排几条'),
+                  subtitle: const Text('合并相同倍数号码'),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _showTxtExportDialog(exportBets, exportMultipliers);
+                    _doExport(exportBets, exportMultipliers, ExportMode.txt);
                   },
                 ),
                 ListTile(
@@ -241,53 +249,8 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     );
   }
 
-  /// 显示TXT导出选项对话框（选择每行排几条）
-  void _showTxtExportDialog(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
-    int selectedPerLine = 3;
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx2, setDlgState) {
-            return AlertDialog(
-              title: const Text('TXT导出设置'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('每行排几条记录？'),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    children: [3, 4, 5].map((n) {
-                      return ChoiceChip(
-                        label: Text('$n 条'),
-                        selected: selectedPerLine == n,
-                        onSelected: (_) => setDlgState(() => selectedPerLine = n),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx2), child: const Text('取消')),
-                ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(ctx2);
-                    _doExport(exportBets, exportMultipliers, ExportMode.txt, perLine: selectedPerLine);
-                  },
-                  child: const Text('确认导出'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
   /// 执行导出操作
-  Future<void> _doExport(List<BetRecord> exportBets, Map<int, double> exportMultipliers, ExportMode mode, {int perLine = 3}) async {
+  Future<void> _doExport(List<BetRecord> exportBets, Map<int, double> exportMultipliers, ExportMode mode) async {
     if (_isExporting) return;
     setState(() => _isExporting = true);
 
@@ -299,13 +262,13 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       switch (mode) {
         case ExportMode.copy:
         case ExportMode.txt:
-          content = _buildExportText(exportBets, exportMultipliers, perLine);
-          fileName = '倍数导出_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.txt';
+          content = _buildExportText(exportBets, exportMultipliers);
+          fileName = '倍数提取_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.txt';
           mimeType = 'text/plain';
           break;
         case ExportMode.csv:
           content = _buildExportCsv(exportBets, exportMultipliers);
-          fileName = '倍数导出_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.csv';
+          fileName = '倍数提取_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.csv';
           mimeType = 'text/csv';
           break;
       }
@@ -313,7 +276,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       // 复制到剪贴板模式：直接复制文本，然后更新数据库
       if (mode == ExportMode.copy) {
         await Clipboard.setData(ClipboardData(text: content));
-        // 更新数据库：每条记录的已导出倍数累加本次导出值
+        // 更新数据库：每条记录的已导出倍数累加本次提取值
         await _updateExportedMultipliers(exportBets, exportMultipliers);
         if (mounted) {
           ToastUtil.success(context, '已复制到剪贴板');
@@ -329,7 +292,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       await file.writeAsString(content);
 
       // 调用系统分享组件分享文件
-      await Share.shareXFiles([XFile(file.path, mimeType: mimeType)], text: '倍数导出');
+      await Share.shareXFiles([XFile(file.path, mimeType: mimeType)], text: '倍数提取');
 
       // 分享完成后更新数据库已导出倍数
       await _updateExportedMultipliers(exportBets, exportMultipliers);
@@ -344,13 +307,9 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     }
   }
 
-  /// 显示统一设置导出倍数的底部弹窗
-  void _showBatchExportDialog() {
-    if (_selectedIds.isEmpty) {
-      ToastUtil.warning(context, '请至少勾选一条记录');
-      return;
-    }
-    _batchExportCtrl.clear();
+  /// 显示统一设置留下倍数的底部弹窗
+  void _showBatchKeepDialog() {
+    _batchKeepCtrl.text = _batchKeepMultiplier > 0 ? _batchKeepMultiplier.toStringAsFixed(0) : '';
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -365,15 +324,15 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('统一设置导出倍数', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const Text('统一设置留下倍数', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
-                  Text('已勾选 ${_selectedIds.length} 条记录', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  const Text('设置后，所有记录统一留下指定倍数，其余全部提取', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   const SizedBox(height: 16),
                   TextField(
-                    controller: _batchExportCtrl,
+                    controller: _batchKeepCtrl,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
-                      hintText: '输入统一导出倍数（默认导出全部剩余）',
+                      hintText: '输入要留下的倍数（0=全部提取）',
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                     ),
@@ -385,7 +344,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                     child: ElevatedButton(
                       onPressed: () {
                         Navigator.pop(ctx);
-                        _applyBatchExport();
+                        _applyBatchKeep();
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
@@ -403,24 +362,24 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     );
   }
 
-  /// 应用统一导出倍数到所有勾选记录，写入 _customExportMultipliers
-  void _applyBatchExport() {
-    final valueText = _batchExportCtrl.text.trim();
+  /// 应用统一留下倍数设置
+  void _applyBatchKeep() {
+    final valueText = _batchKeepCtrl.text.trim();
     if (valueText.isEmpty) {
-      ToastUtil.warning(context, '请输入倍数');
+      _batchKeepMultiplier = 0;
+      setState(() {});
+      ToastUtil.success(context, '已重置为全部提取');
       return;
     }
     final value = double.tryParse(valueText);
-    if (value == null || value <= 0) {
-      ToastUtil.warning(context, '请输入有效的正数倍数');
+    if (value == null || value < 0) {
+      ToastUtil.warning(context, '请输入有效的倍数（≥0）');
       return;
     }
     setState(() {
-      for (final id in _selectedIds) {
-        _customExportMultipliers[id] = value;
-      }
+      _batchKeepMultiplier = value;
     });
-    ToastUtil.success(context, '已设置 ${_selectedIds.length} 条记录统一导出 $valueText 倍');
+    ToastUtil.success(context, '已设置统一留下 $valueText 倍');
   }
 
   /// 更新数据库中已导出倍数，并刷新页面数据
@@ -435,7 +394,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         (b) => b.id == bet.id,
         orElse: () => bet,
       );
-      // 本次实际导出值不能超过当前剩余倍数
+      // 本次实际提取值不能超过当前剩余倍数
       final actualExport = exportValue.clamp(0, currentBet.remainingMultiplier);
       if (actualExport > 0.001) {
         final newExported = currentBet.exportedMultiplier + actualExport;
@@ -445,11 +404,11 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     _loadData(); // 刷新页面数据以反映最新状态
   }
 
-  /// 清空导出相关状态（勾选、自定义倍数）
+  /// 清空导出相关状态（勾选、留下倍数设置重置为0）
   void _clearExportState() {
     setState(() {
       _selectedIds.clear();
-      _customExportMultipliers.clear();
+      _batchKeepMultiplier = 0;
     });
   }
 
@@ -477,7 +436,6 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
 
   @override
   Widget build(BuildContext context) {
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('倍数总览'),
@@ -592,33 +550,24 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
               ],
             ),
           ),
-          // 列表头部
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: Colors.grey.withAlpha(20),
-            child: Row(
-              children: [
-                const SizedBox(width: 40), // 勾选框占位
-                Expanded(flex: 3, child: Text('号码 / 玩法', style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w600))),
-                Expanded(flex: 2, child: Text('总倍数', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w600))),
-                Expanded(flex: 2, child: Text('已导出', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w600))),
-                Expanded(flex: 2, child: Text('剩余', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w600))),
-                Expanded(flex: 2, child: Text('批次', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w600))),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          // 主列表
+          // 主网格列表（一行3列）
           Expanded(
             child: _filteredBets.isEmpty
                 ? const Center(child: Text('没有符合条件的记录', style: TextStyle(color: AppColors.textSecondary)))
-                : ListView.builder(
+                : GridView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3, // 一行3列
+                      childAspectRatio: 0.85,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                    ),
                     itemCount: _filteredBets.length,
                     itemBuilder: (context, index) {
                       final bet = _filteredBets[index];
                       final isSelected = bet.id != null && _selectedIds.contains(bet.id);
                       final fullyExported = _isFullyExported(bet);
-                      final remaining = bet.remainingMultiplier;
+                      final exportMult = _calcExportMultiplier(bet);
 
                       // 根据玩法类型获取对应颜色
                       Color playColor = AppColors.primary;
@@ -626,105 +575,94 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                       final colorKey = PlayTypes.categoryColorKey[pt.category] ?? 'basic';
                       playColor = AppColors.playTypeColors[colorKey] ?? AppColors.primary;
 
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          border: Border(bottom: BorderSide(color: AppColors.border.withAlpha(60))),
-                          color: fullyExported ? Colors.grey.withAlpha(15) : (isSelected ? AppColors.primary.withAlpha(20) : null),
-                        ),
-                        child: Row(
-                          children: [
-                            // 勾选框
-                            SizedBox(
-                              width: 40,
-                              child: Checkbox(
-                                value: isSelected,
-                                onChanged: fullyExported || bet.id == null
-                                    ? null // 已完全导出或ID为空的记录不可勾选
-                                    : (v) {
-                                        setState(() {
-                                          if (v == true) {
-                                            _selectedIds.add(bet.id!);
-                                          } else {
-                                            _selectedIds.remove(bet.id);
-                                            // 取消勾选时同时清除该记录的自定义导出倍数，避免残留
-                                            _customExportMultipliers.remove(bet.id);
-                                          }
-                                        });
-                                      },
-                              ),
+                      return GestureDetector(
+                        onTap: fullyExported || bet.id == null
+                            ? null // 已完全导出或ID为空的记录不可勾选
+                            : () {
+                                setState(() {
+                                  if (isSelected) {
+                                    _selectedIds.remove(bet.id);
+                                  } else {
+                                    _selectedIds.add(bet.id!);
+                                  }
+                                });
+                              },
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: fullyExported ? Colors.grey.withAlpha(20) : (isSelected ? AppColors.primary.withAlpha(20) : Colors.white),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isSelected ? AppColors.primary : AppColors.border.withAlpha(100),
+                              width: isSelected ? 2 : 1,
                             ),
-                            // 号码和玩法
-                            Expanded(
-                              flex: 3,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // 顶部：勾选状态 + 号码
+                              Row(
                                 children: [
-                                  Text(
-                                    bet.number,
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                      color: fullyExported ? AppColors.textSecondary : AppColors.textPrimary,
-                                      fontFamily: 'monospace',
-                                    ),
+                                  Icon(
+                                    isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
+                                    size: 16,
+                                    color: fullyExported
+                                        ? Colors.grey
+                                        : (isSelected ? AppColors.primary : Colors.grey),
                                   ),
-                                  const SizedBox(height: 2),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: playColor.withAlpha(26),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
                                     child: Text(
-                                      bet.playTypeName,
-                                      style: TextStyle(fontSize: 10, color: playColor, fontWeight: FontWeight.w500),
+                                      bet.number,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.bold,
+                                        color: fullyExported ? AppColors.textSecondary : AppColors.textPrimary,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                 ],
                               ),
-                            ),
-                            // 总倍数
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                bet.multiplier.toStringAsFixed(1),
-                                textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 13, color: fullyExported ? AppColors.textSecondary : AppColors.textPrimary),
-                              ),
-                            ),
-                            // 已导出
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                bet.exportedMultiplier.toStringAsFixed(1),
-                                textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 13, color: AppColors.danger),
-                              ),
-                            ),
-                            // 剩余
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                remaining.toStringAsFixed(1),
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: fullyExported ? AppColors.textSecondary : AppColors.success,
+                              const SizedBox(height: 4),
+                              // 玩法标签
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: playColor.withAlpha(26),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                                child: Text(
+                                  bet.playTypeName,
+                                  style: TextStyle(fontSize: 9, color: playColor, fontWeight: FontWeight.w500),
                                 ),
                               ),
-                            ),
-                            // 批次
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                bet.batchId.length > 6 ? '${bet.batchId.substring(0, 6)}...' : bet.batchId,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                              const Spacer(),
+                              // 总倍数
+                              Text(
+                                '总${bet.multiplier.toStringAsFixed(0)}倍',
+                                style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 2),
+                              // 已留下（remainingMultiplier）
+                              Text(
+                                '已留${bet.remainingMultiplier.toStringAsFixed(0)}倍',
+                                style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
+                              ),
+                              const SizedBox(height: 2),
+                              // 本次提取（红色标注，计算值）
+                              if (exportMult > 0.001)
+                                Text(
+                                  '提取${exportMult.toStringAsFixed(0)}倍',
+                                  style: const TextStyle(fontSize: 11, color: AppColors.danger, fontWeight: FontWeight.bold),
+                                )
+                              else
+                                const Text(
+                                  '—',
+                                  style: TextStyle(fontSize: 11, color: Colors.grey),
+                                ),
+                            ],
+                          ),
                         ),
                       );
                     },
@@ -740,12 +678,12 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
             child: SafeArea(
               child: Row(
                 children: [
-                  // 统一设置导出倍数按钮
+                  // 统一设置留下倍数按钮
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: _selectedIds.isEmpty ? null : _showBatchExportDialog,
+                      onPressed: _showBatchKeepDialog,
                       icon: const Icon(Icons.edit, size: 18),
-                      label: const Text('统一设置倍数'),
+                      label: Text(_batchKeepMultiplier > 0 ? '留下${_batchKeepMultiplier.toStringAsFixed(0)}倍' : '设置留下倍数'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.primary,
                         side: BorderSide(color: AppColors.primary),
@@ -754,14 +692,14 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  // 导出按钮
+                  // 提取按钮（原导出按钮）
                   Expanded(
                     child: ElevatedButton.icon(
                       onPressed: _isExporting || _selectedIds.isEmpty ? null : _showExportOptions,
                       icon: _isExporting
                           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                           : const Icon(Icons.upload_file, size: 18),
-                      label: Text(_isExporting ? '导出中...' : '导出(${_selectedIds.length})'),
+                      label: Text(_isExporting ? '提取中...' : '提取(${_selectedIds.length})'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
