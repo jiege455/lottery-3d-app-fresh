@@ -32,16 +32,6 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
     // 深拷贝传入的记录列表，创建本地独立副本
     _displayBets = List<BetRecord>.from(widget.bets);
     // 初始化每个控制器的默认值为该记录的剩余可用倍数
-    _resetControllers();
-  }
-
-  /// 根据当前 _displayBets 的状态，初始化或重置所有输入控制器
-  void _resetControllers() {
-    // 先释放旧的控制器，防止内存泄漏
-    for (final ctl in _exportControllers.values) {
-      ctl.dispose();
-    }
-    _exportControllers.clear();
     for (final bet in _displayBets) {
       if (bet.id != null) {
         final remaining = bet.remainingMultiplier;
@@ -233,9 +223,15 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
             );
           }
         }
-        // 重置所有输入控制器为最新的剩余倍数
-        _resetControllers();
       });
+      // 在 setState 外部安全地更新每个控制器的显示值为最新剩余倍数
+      for (final bet in _displayBets) {
+        if (bet.id == null) continue;
+        final ctl = _exportControllers[bet.id];
+        if (ctl == null) continue;
+        final remaining = bet.remainingMultiplier;
+        ctl.text = remaining > 0 ? remaining.toStringAsFixed(remaining == remaining.roundToDouble() ? 0 : 1) : '0';
+      }
 
       ToastUtil.success(context, '成功导出 ${exportBets.length} 条记录');
     } catch (e) {
