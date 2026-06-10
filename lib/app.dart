@@ -10,6 +10,7 @@ import 'pages/stats/stats_page.dart' as stats;
 import 'pages/check/check_page.dart' as check;
 import 'pages/manage/manage_page.dart' as manage;
 import 'pages/tools/tools_page.dart' as tools;
+import 'pages/multiplier/multiplier_overview_page.dart' as multiplier;
 
 class Lottery3DApp extends StatelessWidget {
   const Lottery3DApp({super.key});
@@ -108,6 +109,7 @@ class _MainScaffoldState extends State<MainScaffold> {
           BottomNavigationBarItem(icon: Icon(Icons.edit_note), label: '录入'),
           BottomNavigationBarItem(icon: Icon(Icons.bar_chart), label: '统计'),
           BottomNavigationBarItem(icon: Icon(Icons.verified_outlined), label: '校验'),
+          BottomNavigationBarItem(icon: Icon(Icons.format_list_numbered), label: '倍数'),
           BottomNavigationBarItem(icon: Icon(Icons.folder_open), label: '管理'),
           BottomNavigationBarItem(icon: Icon(Icons.construction), label: '工具'),
         ],
@@ -125,8 +127,10 @@ class _MainScaffoldState extends State<MainScaffold> {
         case 2:
           return const check.CheckPage();
         case 3:
-          return const manage.ManagePage();
+          return const multiplier.MultiplierOverviewPage();
         case 4:
+          return const manage.ManagePage();
+        case 5:
           return const tools.ToolsPage();
         default:
           return const entry.EntryPage();
