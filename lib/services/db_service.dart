@@ -36,7 +36,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 11, onCreate: _onCreate, onUpgrade: _onUpgrade);
+    return await openDatabase(path, version: 12, onCreate: _onCreate, onUpgrade: _onUpgrade);
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -52,7 +52,8 @@ class DatabaseHelper {
         batch_id TEXT DEFAULT '',
         create_time TEXT NOT NULL,
         paid_status INTEGER DEFAULT 0,
-        checked_issue TEXT DEFAULT ''
+        checked_issue TEXT DEFAULT '',
+        exported_multiplier REAL DEFAULT 0.0
       )
     ''');
     await db.execute('CREATE INDEX idx_bet_lottery_type ON bet_records(lottery_type)');
@@ -261,6 +262,17 @@ class DatabaseHelper {
         ''');
       } catch (e) {
         print('Database upgrade v11 error: $e');
+      }
+    }
+    if (oldVersion < 12) {
+      try {
+        final betColumns = await db.rawQuery('PRAGMA table_info(bet_records)');
+        final hasExportedMultiplier = betColumns.any((c) => c['name'] == 'exported_multiplier');
+        if (!hasExportedMultiplier) {
+          await db.execute('ALTER TABLE bet_records ADD COLUMN exported_multiplier REAL DEFAULT 0.0');
+        }
+      } catch (e) {
+        print('Database upgrade v12 error: $e');
       }
     }
   }
@@ -549,6 +561,21 @@ class DatabaseHelper {
       );
     } catch (e) {
       print('updateBetsCheckedIssue error: $e');
+      return 0;
+    }
+  }
+
+  Future<int> updateBetExportedMultiplier(int id, double exportedMultiplier) async {
+    try {
+      final db = await database;
+      return await db.update(
+        'bet_records',
+        {'exported_multiplier': exportedMultiplier},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    } catch (e) {
+      print('updateBetExportedMultiplier error: $e');
       return 0;
     }
   }

@@ -10,6 +10,7 @@ import '../../../services/db_service.dart';
 import '../../../widgets/empty_state.dart';
 import '../../../widgets/toast.dart';
 import '../../../widgets/advanced_search_dialog.dart';
+import 'multiplier_manage_page.dart';
 
 class BetHistoryList extends StatefulWidget {
   const BetHistoryList({super.key});
@@ -743,6 +744,18 @@ class _BetHistoryListState extends State<BetHistoryList> {
                   TextButton(
                     onPressed: () => _showBatchEditDialog(batchId, bets),
                     child: Text('编辑', style: TextStyle(fontSize: 11, color: AppColors.primary)),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      // 点击跳转到倍数管理页面，传入该批次的所有记录
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MultiplierManagePage(bets: bets, batchId: batchId),
+                        ),
+                      );
+                    },
+                    child: Text('倍数导出', style: TextStyle(fontSize: 11, color: AppColors.success)),
                   ),
                 ],
               ),

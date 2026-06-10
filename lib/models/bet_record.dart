@@ -4,12 +4,13 @@ class BetRecord {
   final String playType;
   final String playTypeName;
   final int lotteryType;
-  final double multiplier;
-  final double baseAmount;
-  final String batchId;
-  final DateTime createTime;
-  final bool paidStatus;
-  final String checkedIssue;
+  final double multiplier; // 总倍数（录入时设置的原始倍数）
+  final double baseAmount; // 基础金额
+  final String batchId; // 批次ID
+  final DateTime createTime; // 创建时间
+  final bool paidStatus; // 是否已付款
+  final String checkedIssue; // 已校验期号
+  final double exportedMultiplier; // 已导出的倍数（默认0，导出后累加）
 
   BetRecord({
     this.id,
@@ -23,9 +24,12 @@ class BetRecord {
     DateTime? createTime,
     this.paidStatus = false,
     this.checkedIssue = '',
+    this.exportedMultiplier = 0.0,
   }) : createTime = createTime ?? DateTime.now();
 
   double get totalAmount => baseAmount * multiplier;
+
+  double get remainingMultiplier => multiplier - exportedMultiplier; // 剩余可用倍数 = 总倍数 - 已导出倍数
 
   Map<String, dynamic> toMap() {
     final map = <String, dynamic>{
@@ -39,6 +43,7 @@ class BetRecord {
       'create_time': createTime.toIso8601String(),
       'paid_status': paidStatus ? 1 : 0,
       'checked_issue': checkedIssue,
+      'exported_multiplier': exportedMultiplier,
     };
     if (id != null) map['id'] = id;
     return map;
@@ -56,6 +61,7 @@ class BetRecord {
       batchId: (map['batch_id'] ?? '') as String,
       paidStatus: (map['paid_status'] ?? 0) == 1,
       checkedIssue: (map['checked_issue'] ?? '') as String,
+      exportedMultiplier: (map['exported_multiplier'] as num?)?.toDouble() ?? 0.0, // 安全读取数据库已导出倍数，支持int/double/null，默认0
       createTime: map['create_time'] != null
           ? (DateTime.tryParse(map['create_time'].toString()) ?? DateTime.now())
           : DateTime.now(),
@@ -74,6 +80,7 @@ class BetRecord {
     DateTime? createTime,
     bool? paidStatus,
     String? checkedIssue,
+    double? exportedMultiplier,
   }) {
     return BetRecord(
       id: id ?? this.id,
@@ -87,6 +94,7 @@ class BetRecord {
       createTime: createTime ?? this.createTime,
       paidStatus: paidStatus ?? this.paidStatus,
       checkedIssue: checkedIssue ?? this.checkedIssue,
+      exportedMultiplier: exportedMultiplier ?? this.exportedMultiplier,
     );
   }
 }

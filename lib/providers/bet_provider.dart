@@ -160,6 +160,19 @@ class BetProvider with ChangeNotifier {
     }
   }
 
+  Future<void> updateBetExportedMultiplier(int id, double exportedMultiplier) async {
+    try {
+      await _db.updateBetExportedMultiplier(id, exportedMultiplier);
+      final idx = _bets.indexWhere((b) => b.id == id);
+      if (idx >= 0) {
+        _bets[idx] = _bets[idx].copyWith(exportedMultiplier: exportedMultiplier);
+        notifyListeners();
+      }
+    } catch (e) {
+      print('BetProvider.updateBetExportedMultiplier error: $e');
+    }
+  }
+
   int get totalBets => _bets.length;
 
   int getBetCountByPlayType(String playType) {
