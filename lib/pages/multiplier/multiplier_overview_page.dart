@@ -33,21 +33,26 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   final _maxCtrl = TextEditingController();
   // 统一设置留下倍数的输入控制器
   final _batchKeepCtrl = TextEditingController();
+  // 号码搜索输入控制器
+  final _searchCtrl = TextEditingController();
   // 当前排序方式：true=从高到低，false=从低到高
   bool _sortDesc = true;
-  // 是否只显示有剩余倍数的记录
-  bool _onlyRemaining = false;
   // 导出操作是否正在进行中
   bool _isExporting = false;
   // 用户统一设置的留下倍数（默认0=全部提取）
   double _batchKeepMultiplier = 0;
+  // 当前彩种筛选：0=全部, 1=福彩3D, 2=排列三
+  int _lotteryTypeFilter = 0;
 
   @override
   void initState() {
     super.initState();
     // 延迟到下一帧从Provider加载数据，确保context可用
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadData();
+    // 强制加载所有彩种数据，避免其他页面按彩种过滤后导致数据不完整
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final provider = Provider.of<BetProvider>(context, listen: false);
+      await provider.loadBets(); // 强制加载所有彩种
+      if (mounted) _loadData();
     });
   }
 
@@ -57,6 +62,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     _minCtrl.dispose();
     _maxCtrl.dispose();
     _batchKeepCtrl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -74,9 +80,15 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   void _applyFilterAndSort() {
     var list = List<BetRecord>.from(_allBets);
 
-    // 如果开启"只显示有剩余"，过滤掉剩余倍数为0的记录
-    if (_onlyRemaining) {
-      list = list.where((b) => b.remainingMultiplier > 0.001).toList();
+    // 应用彩种筛选
+    if (_lotteryTypeFilter > 0) {
+      list = list.where((b) => b.lotteryType == _lotteryTypeFilter).toList();
+    }
+
+    // 应用号码搜索筛选
+    final searchText = _searchCtrl.text.trim();
+    if (searchText.isNotEmpty) {
+      list = list.where((b) => b.number.contains(searchText)).toList();
     }
 
     // 应用最小剩余倍数筛选
@@ -128,7 +140,8 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   void _clearFilter() {
     _minCtrl.clear();
     _maxCtrl.clear();
-    setState(() => _onlyRemaining = false);
+    _searchCtrl.clear();
+    setState(() => _lotteryTypeFilter = 0);
     _applyFilterAndSort();
   }
 
@@ -499,17 +512,51 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 快捷筛选按钮行
+                // 彩种筛选切换按钮
+                Row(
+                  children: [
+                    _buildLotteryChip('全部', 0),
+                    const SizedBox(width: 8),
+                    _buildLotteryChip('福彩3D', 1),
+                    const SizedBox(width: 8),
+                    _buildLotteryChip('排列三', 2),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                // 号码搜索框
+                TextField(
+                  controller: _searchCtrl,
+                  decoration: InputDecoration(
+                    hintText: '搜索号码',
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+                  ),
+                  onChanged: (_) => _applyFilterAndSort(),
+                ),
+                const SizedBox(height: 10),
+                // 快捷筛选按钮行 + 范围输入
                 Row(
                   children: [
                     _buildQuickChip('高倍数(>10)', _filterHigh),
                     const SizedBox(width: 8),
                     _buildQuickChip('低倍数(≤5)', _filterLow),
                     const SizedBox(width: 8),
-                    _buildQuickChip('清除筛选', _clearFilter),
+                    _buildQuickChip('清除', _clearFilter),
+                    const Spacer(),
+                    // 排序切换按钮
+                    IconButton(
+                      onPressed: () {
+                        setState(() => _sortDesc = !_sortDesc);
+                        _applyFilterAndSort();
+                      },
+                      icon: Icon(_sortDesc ? Icons.arrow_downward : Icons.arrow_upward, size: 18),
+                      tooltip: _sortDesc ? '从高到低' : '从低到高',
+                    ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 // 自定义范围输入行
                 Row(
                   children: [
@@ -518,9 +565,9 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                         controller: _minCtrl,
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
-                          hintText: '最小剩余倍数',
+                          hintText: '最小剩余',
                           isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
                         ),
                         onChanged: (_) => _applyFilterAndSort(),
@@ -535,39 +582,15 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                         controller: _maxCtrl,
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
-                          hintText: '最大剩余倍数',
+                          hintText: '最大剩余',
                           isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
                         ),
                         onChanged: (_) => _applyFilterAndSort(),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // 排序切换按钮
-                    IconButton(
-                      onPressed: () {
-                        setState(() => _sortDesc = !_sortDesc);
-                        _applyFilterAndSort();
-                      },
-                      icon: Icon(_sortDesc ? Icons.arrow_downward : Icons.arrow_upward, size: 18),
-                      tooltip: _sortDesc ? '从高到低' : '从低到高',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                // 只显示有剩余的开关
-                Row(
-                  children: [
-                    Checkbox(
-                      value: _onlyRemaining,
-                      onChanged: (v) {
-                        setState(() => _onlyRemaining = v ?? false);
-                        _applyFilterAndSort();
-                      },
-                    ),
-                    const Text('只显示有剩余倍数的', style: TextStyle(fontSize: 12)),
-                    const Spacer(),
                     Text('共 ${_filteredBets.length} 条', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   ],
                 ),
@@ -582,7 +605,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 3, // 一行3列
-                      childAspectRatio: 0.75, // 卡片更矮，一屏显示更多
+                      childAspectRatio: 0.65, // 卡片更矮，一屏显示更多
                       crossAxisSpacing: 8,
                       mainAxisSpacing: 8,
                     ),
@@ -612,7 +635,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                                 });
                               },
                         child: Container(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(
                             color: fullyExported ? Colors.grey.withAlpha(20) : (isSelected ? AppColors.primary.withAlpha(20) : Colors.white),
                             borderRadius: BorderRadius.circular(8),
@@ -629,17 +652,17 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                                 children: [
                                   Icon(
                                     isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
-                                    size: 16,
+                                    size: 14,
                                     color: fullyExported
                                         ? Colors.grey
                                         : (isSelected ? AppColors.primary : Colors.grey),
                                   ),
-                                  const SizedBox(width: 4),
+                                  const SizedBox(width: 2),
                                   Expanded(
                                     child: Text(
                                       bet.number,
                                       style: TextStyle(
-                                        fontSize: 14,
+                                        fontSize: 13,
                                         fontWeight: FontWeight.bold,
                                         color: fullyExported ? AppColors.textSecondary : AppColors.textPrimary,
                                       ),
@@ -648,39 +671,45 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 2),
+                              const SizedBox(height: 1),
                               // 玩法标签
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
                                 decoration: BoxDecoration(
                                   color: playColor.withAlpha(26),
                                   borderRadius: BorderRadius.circular(3),
                                 ),
                                 child: Text(
                                   bet.playTypeName,
-                                  style: TextStyle(fontSize: 9, color: playColor, fontWeight: FontWeight.w500),
+                                  style: TextStyle(fontSize: 8, color: playColor, fontWeight: FontWeight.w500),
                                 ),
                               ),
-                              // 倍数信息紧凑排列，去掉Spacer，间距最小化
-                              const SizedBox(height: 2),
+                              // 倍数信息紧凑排列
+                              const SizedBox(height: 1),
                               Text(
                                 '总${_fmtMult(bet.multiplier)}倍',
-                                style: TextStyle(fontSize: 10, color: AppColors.textSecondary, height: 1.2),
+                                style: TextStyle(fontSize: 9, color: AppColors.textSecondary, height: 1.2),
                               ),
                               Text(
-                                '已留${_fmtMult(bet.remainingMultiplier)}倍',
-                                style: TextStyle(fontSize: 10, color: AppColors.textSecondary, height: 1.2),
+                                '剩${_fmtMult(bet.remainingMultiplier)}倍',
+                                style: TextStyle(fontSize: 9, color: AppColors.textSecondary, height: 1.2),
                               ),
                               // 本次提取（红色标注，计算值）
                               if (exportMult > 0.001)
                                 Text(
-                                  '提取${_fmtMult(exportMult)}倍',
-                                  style: const TextStyle(fontSize: 11, color: AppColors.danger, fontWeight: FontWeight.bold, height: 1.2),
+                                  '提${_fmtMult(exportMult)}倍',
+                                  style: const TextStyle(fontSize: 10, color: AppColors.danger, fontWeight: FontWeight.bold, height: 1.2),
                                 )
                               else
                                 const Text(
                                   '—',
-                                  style: TextStyle(fontSize: 11, color: Colors.grey, height: 1.2),
+                                  style: TextStyle(fontSize: 10, color: Colors.grey, height: 1.2),
+                                ),
+                              // 金额显示（提取倍数 × 每注金额）
+                              if (exportMult > 0.001)
+                                Text(
+                                  '金${(exportMult * bet.baseAmount).toStringAsFixed(0)}元',
+                                  style: const TextStyle(fontSize: 9, color: AppColors.success, fontWeight: FontWeight.w500, height: 1.2),
                                 ),
                             ],
                           ),
@@ -735,6 +764,20 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
           ),
         ],
       ),
+    );
+  }
+
+  /// 构建彩种筛选Chip按钮
+  Widget _buildLotteryChip(String label, int type) {
+    final isSelected = _lotteryTypeFilter == type;
+    return ActionChip(
+      label: Text(label, style: TextStyle(fontSize: 12, color: isSelected ? Colors.white : AppColors.textPrimary)),
+      onPressed: () {
+        setState(() => _lotteryTypeFilter = type);
+        _applyFilterAndSort();
+      },
+      backgroundColor: isSelected ? AppColors.primary : AppColors.primary.withAlpha(20),
+      side: BorderSide.none,
     );
   }
 
