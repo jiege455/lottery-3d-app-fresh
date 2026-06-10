@@ -140,16 +140,27 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return (bet.remainingMultiplier - _batchKeepMultiplier).clamp(0, bet.remainingMultiplier);
   }
 
+  /// 格式化倍数显示：整数显示整数，小数显示1位小数（去掉末尾无意义的0）
+  String _fmtMult(double value) {
+    final s = value.toStringAsFixed(1);
+    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
+  }
+
   /// 构建导出文本内容（合并相同玩法+倍数的号码，每行最多5个号码）
+  /// 末尾自动追加合计行：总提取倍数 和 总金额
   String _buildExportText(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
     // 使用嵌套Map按"玩法→倍数→号码列表"分组，避免字符串拼接分隔符冲突
     final groups = <String, Map<String, List<String>>>{};
+    double totalMult = 0; // 合计提取倍数
+    double totalAmount = 0; // 合计金额
     for (final bet in exportBets) {
       final mult = exportMultipliers[bet.id] ?? 0;
       if (mult <= 0.001) continue; // 跳过提取为0的记录
-      final multStr = mult.toStringAsFixed(0);
+      final multStr = _fmtMult(mult);
       groups.putIfAbsent(bet.playTypeName, () => {});
       groups[bet.playTypeName]!.putIfAbsent(multStr, () => []).add(bet.number);
+      totalMult += mult;
+      totalAmount += mult * bet.baseAmount;
     }
 
     final lines = <String>[];
@@ -164,18 +175,28 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       });
     });
 
+    // 追加合计行
+    lines.add('');
+    lines.add('合计：提取 ${_fmtMult(totalMult)} 倍  金额 ${totalAmount.toStringAsFixed(2)} 元');
+
     return lines.join('\n');
   }
 
   /// 构建CSV格式导出内容
+  /// 末尾自动追加合计行
   String _buildExportCsv(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
     final lines = <String>['号码,玩法,提取倍数'];
+    double totalMult = 0;
+    double totalAmount = 0;
     for (final bet in exportBets) {
       final mult = exportMultipliers[bet.id] ?? 0;
       if (mult > 0.001) {
-        lines.add('${bet.number},${bet.playTypeName},${mult.toStringAsFixed(1)}');
+        lines.add('${bet.number},${bet.playTypeName},${_fmtMult(mult)}');
+        totalMult += mult;
+        totalAmount += mult * bet.baseAmount;
       }
     }
+    lines.add('合计,,${_fmtMult(totalMult)},${totalAmount.toStringAsFixed(2)}');
     return lines.join('\n');
   }
 
@@ -561,7 +582,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 3, // 一行3列
-                      childAspectRatio: 0.85,
+                      childAspectRatio: 0.75, // 卡片更矮，一屏显示更多
                       crossAxisSpacing: 8,
                       mainAxisSpacing: 8,
                     ),
@@ -627,7 +648,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 4),
+                              const SizedBox(height: 2),
                               // 玩法标签
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
@@ -640,29 +661,26 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                                   style: TextStyle(fontSize: 9, color: playColor, fontWeight: FontWeight.w500),
                                 ),
                               ),
-                              const Spacer(),
-                              // 总倍数
-                              Text(
-                                '总${bet.multiplier.toStringAsFixed(0)}倍',
-                                style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
-                              ),
+                              // 倍数信息紧凑排列，去掉Spacer，间距最小化
                               const SizedBox(height: 2),
-                              // 已留下（remainingMultiplier）
                               Text(
-                                '已留${bet.remainingMultiplier.toStringAsFixed(0)}倍',
-                                style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
+                                '总${_fmtMult(bet.multiplier)}倍',
+                                style: TextStyle(fontSize: 10, color: AppColors.textSecondary, height: 1.2),
                               ),
-                              const SizedBox(height: 2),
+                              Text(
+                                '已留${_fmtMult(bet.remainingMultiplier)}倍',
+                                style: TextStyle(fontSize: 10, color: AppColors.textSecondary, height: 1.2),
+                              ),
                               // 本次提取（红色标注，计算值）
                               if (exportMult > 0.001)
                                 Text(
-                                  '提取${exportMult.toStringAsFixed(0)}倍',
-                                  style: const TextStyle(fontSize: 11, color: AppColors.danger, fontWeight: FontWeight.bold),
+                                  '提取${_fmtMult(exportMult)}倍',
+                                  style: const TextStyle(fontSize: 11, color: AppColors.danger, fontWeight: FontWeight.bold, height: 1.2),
                                 )
                               else
                                 const Text(
                                   '—',
-                                  style: TextStyle(fontSize: 11, color: Colors.grey),
+                                  style: TextStyle(fontSize: 11, color: Colors.grey, height: 1.2),
                                 ),
                             ],
                           ),
