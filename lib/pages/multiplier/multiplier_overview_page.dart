@@ -424,15 +424,21 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   }
 
   /// 更新数据库中已导出倍数，并刷新页面数据
+  /// 关键：从Provider获取最新状态，避免使用旧对象导致数据覆盖
   Future<void> _updateExportedMultipliers(List<BetRecord> exportBets, Map<int, double> exportMultipliers) async {
     final betProvider = Provider.of<BetProvider>(context, listen: false);
     for (final bet in exportBets) {
       if (bet.id == null) continue;
       final exportValue = exportMultipliers[bet.id] ?? 0;
-      // 本次实际导出值不能超过剩余倍数
-      final actualExport = exportValue.clamp(0, bet.remainingMultiplier);
+      // 从Provider获取该记录的最新状态，确保累加基准是最新的
+      final currentBet = betProvider.bets.firstWhere(
+        (b) => b.id == bet.id,
+        orElse: () => bet,
+      );
+      // 本次实际导出值不能超过当前剩余倍数
+      final actualExport = exportValue.clamp(0, currentBet.remainingMultiplier);
       if (actualExport > 0.001) {
-        final newExported = bet.exportedMultiplier + actualExport;
+        final newExported = currentBet.exportedMultiplier + actualExport;
         await betProvider.updateBetExportedMultiplier(bet.id!, newExported);
       }
     }
@@ -450,17 +456,22 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 检测Provider数据是否有变化（通过比较第一条记录的已导出倍数），有变化则刷新
+    // 检测Provider数据是否有变化，有变化则刷新页面
+    // 通过比较记录总数和所有记录的已导出倍数之和来检测，确保任意记录变化都能被发现
     final provider = Provider.of<BetProvider>(context);
-    if (_allBets.isNotEmpty && provider.bets.isNotEmpty) {
-      final firstLocal = _allBets.first;
-      final firstProvider = provider.bets.firstWhere(
-        (b) => b.id == firstLocal.id,
-        orElse: () => firstLocal,
-      );
-      if (firstProvider.exportedMultiplier != firstLocal.exportedMultiplier) {
-        _loadData();
-      }
+    if (_allBets.isEmpty || provider.bets.isEmpty) return;
+
+    // 快速检测1：记录总数变化
+    if (_allBets.length != provider.bets.length) {
+      _loadData();
+      return;
+    }
+
+    // 快速检测2：所有记录的已导出倍数之和是否变化
+    final localTotal = _allBets.fold<double>(0, (sum, b) => sum + b.exportedMultiplier);
+    final providerTotal = provider.bets.fold<double>(0, (sum, b) => sum + b.exportedMultiplier);
+    if ((localTotal - providerTotal).abs() > 0.001) {
+      _loadData();
     }
   }
 
