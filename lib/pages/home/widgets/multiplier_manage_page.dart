@@ -25,6 +25,8 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
   late List<BetRecord> _displayBets;
   // 存储每条记录的本次导出倍数输入控制器，key为记录ID
   final Map<int, TextEditingController> _exportControllers = {};
+  // 导出操作是否正在进行中，用于防止重复点击导致数据重复累加
+  bool _isExporting = false;
 
   @override
   void initState() {
@@ -161,7 +163,10 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
 
   /// 执行导出操作：验证输入、生成文件、更新数据库、分享文件、刷新本地状态
   Future<void> _doExport() async {
+    if (_isExporting) return; // 如果导出正在进行中，直接忽略本次点击，防止重复累加
     if (!_validateInputs()) return;
+
+    setState(() => _isExporting = true); // 标记导出开始，禁用按钮
 
     // 收集本次实际要导出的记录（输入框非空且导出倍数 > 0 的才导出）
     final exportBets = <BetRecord>[];
@@ -180,6 +185,7 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
     }
 
     if (exportBets.isEmpty) {
+      setState(() => _isExporting = false);
       ToastUtil.warning(context, '请至少设置一条记录的导出倍数');
       return;
     }
@@ -195,11 +201,15 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
       await file.writeAsString(exportText);
 
       // 更新数据库：每条记录的已导出倍数累加本次导出值
+      // 关键修复：使用 _displayBets 中当前对象的 exportedMultiplier 作为基准，
+      // 因为 Provider 和本地列表可能持有不同的对象引用，避免使用过期数据
       final betProvider = Provider.of<BetProvider>(context, listen: false);
       for (final bet in exportBets) {
         if (bet.id == null) continue;
         final exportValue = exportMultipliers[bet.id]!;
-        final newExported = bet.exportedMultiplier + exportValue;
+        // 从本地 _displayBets 中找到最新状态的对象，确保累加基准是最新的
+        final currentBet = _displayBets.firstWhere((b) => b.id == bet.id, orElse: () => bet);
+        final newExported = currentBet.exportedMultiplier + exportValue;
         await betProvider.updateBetExportedMultiplier(bet.id!, newExported);
       }
 
@@ -237,6 +247,11 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
     } catch (e) {
       if (mounted) {
         ToastUtil.error(context, '导出失败: $e');
+      }
+    } finally {
+      // 无论成功或失败，都解除导出锁定，恢复按钮可点击状态
+      if (mounted) {
+        setState(() => _isExporting = false);
       }
     }
   }
@@ -425,12 +440,15 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
                 width: double.infinity,
                 height: 48,
                 child: ElevatedButton.icon(
-                  onPressed: _doExport,
-                  icon: const Icon(Icons.upload_file, size: 20),
-                  label: const Text('确认导出', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  onPressed: _isExporting ? null : _doExport, // 导出过程中禁用按钮，防止重复点击
+                  icon: _isExporting
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.upload_file, size: 20),
+                  label: Text(_isExporting ? '导出中...' : '确认导出', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
+                    disabledBackgroundColor: AppColors.primary.withAlpha(150),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppStyles.radiusSm)),
                   ),
                 ),
