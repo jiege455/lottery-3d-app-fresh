@@ -142,25 +142,26 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
 
   /// 构建导出文本内容（合并相同玩法+倍数的号码，每行最多5个号码）
   String _buildExportText(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
-    // 按"玩法_倍数"分组，把相同玩法和相同提取倍数的号码合并在一行
-    final groups = <String, List<String>>{};
+    // 使用嵌套Map按"玩法→倍数→号码列表"分组，避免字符串拼接分隔符冲突
+    final groups = <String, Map<String, List<String>>>{};
     for (final bet in exportBets) {
       final mult = exportMultipliers[bet.id] ?? 0;
       if (mult <= 0.001) continue; // 跳过提取为0的记录
-      final key = '${bet.playTypeName}_${mult.toStringAsFixed(0)}';
-      groups.putIfAbsent(key, () => []).add(bet.number);
+      final multStr = mult.toStringAsFixed(0);
+      groups.putIfAbsent(bet.playTypeName, () => {});
+      groups[bet.playTypeName]!.putIfAbsent(multStr, () => []).add(bet.number);
     }
 
     final lines = <String>[];
-    groups.forEach((key, numbers) {
-      final parts = key.split('_');
-      final playType = parts[0];
-      final mult = parts[1];
-      // 每行最多5个号码，超出则换行
-      for (var i = 0; i < numbers.length; i += 5) {
-        final batch = numbers.sublist(i, (i + 5).clamp(0, numbers.length));
-        lines.add('${batch.join(' ')}  $playType  ${mult}倍');
-      }
+    groups.forEach((playType, multMap) {
+      multMap.forEach((multStr, numbers) {
+        // 每行最多5个号码，超出则换行
+        for (var i = 0; i < numbers.length; i += 5) {
+          final end = (i + 5).clamp(0, numbers.length);
+          final batch = numbers.sublist(i, end);
+          lines.add('${batch.join(' ')}  $playType  ${multStr}倍');
+        }
+      });
     });
 
     return lines.join('\n');
@@ -196,8 +197,10 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       exportMultipliers[bet.id!] = exportMult;
     }
 
-    if (exportBets.isEmpty) {
-      ToastUtil.warning(context, '勾选的记录中没有可提取的');
+    // 检查是否有实际可提取的记录（提取倍数>0）
+    final hasExportable = exportMultipliers.values.any((v) => v > 0.001);
+    if (!hasExportable) {
+      ToastUtil.warning(context, '勾选的记录剩余不足，无法提取（请调小留下倍数）');
       return;
     }
 
