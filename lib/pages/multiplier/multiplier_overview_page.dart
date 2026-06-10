@@ -64,8 +64,9 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     final provider = Provider.of<BetProvider>(context, listen: false);
     setState(() {
       _allBets = List<BetRecord>.from(provider.bets);
-      _applyFilterAndSort();
     });
+    // 在setState外部调用_applyFilterAndSort，避免setState嵌套
+    _applyFilterAndSort();
   }
 
   /// 应用筛选条件和排序规则到_allBets，生成_filteredBets
@@ -171,14 +172,20 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     }
 
     // 收集勾选记录及其导出倍数
-    // 优先使用用户通过"统一设置倍数"设置的自定义值，未设置则默认导出全部剩余倍数
+    // 优先使用用户通过"统一设置倍数"设置的自定义值（限制不超过剩余倍数），未设置则默认导出全部剩余倍数
     final exportBets = <BetRecord>[];
     final exportMultipliers = <int, double>{};
     for (final bet in _filteredBets) {
       if (bet.id == null) continue;
       if (!_selectedIds.contains(bet.id)) continue;
       exportBets.add(bet);
-      exportMultipliers[bet.id!] = _customExportMultipliers[bet.id] ?? bet.remainingMultiplier;
+      final custom = _customExportMultipliers[bet.id];
+      if (custom != null) {
+        // 自定义导出倍数不能超过该记录的剩余可用倍数，确保导出文本和实际扣减一致
+        exportMultipliers[bet.id!] = custom.clamp(0, bet.remainingMultiplier);
+      } else {
+        exportMultipliers[bet.id!] = bet.remainingMultiplier;
+      }
     }
 
     if (exportBets.isEmpty) {
@@ -621,14 +628,16 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                               width: 40,
                               child: Checkbox(
                                 value: isSelected,
-                                onChanged: fullyExported
-                                    ? null // 已完全导出的记录不可勾选
+                                onChanged: fullyExported || bet.id == null
+                                    ? null // 已完全导出或ID为空的记录不可勾选
                                     : (v) {
                                         setState(() {
                                           if (v == true) {
                                             _selectedIds.add(bet.id!);
                                           } else {
                                             _selectedIds.remove(bet.id);
+                                            // 取消勾选时同时清除该记录的自定义导出倍数，避免残留
+                                            _customExportMultipliers.remove(bet.id);
                                           }
                                         });
                                       },
