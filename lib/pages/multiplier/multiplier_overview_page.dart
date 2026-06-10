@@ -198,15 +198,17 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   /// 构建CSV格式导出内容
   /// 末尾自动追加合计行
   String _buildExportCsv(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
-    final lines = <String>['号码,玩法,提取倍数'];
+    // 表头4列：号码、玩法、提取倍数、金额
+    final lines = <String>['号码,玩法,提取倍数,金额'];
     double totalMult = 0;
     double totalAmount = 0;
     for (final bet in exportBets) {
       final mult = exportMultipliers[bet.id] ?? 0;
       if (mult > 0.001) {
-        lines.add('${bet.number},${bet.playTypeName},${_fmtMult(mult)}');
+        final amount = mult * bet.baseAmount;
+        lines.add('${bet.number},${bet.playTypeName},${_fmtMult(mult)},${amount.toStringAsFixed(2)}');
         totalMult += mult;
-        totalAmount += mult * bet.baseAmount;
+        totalAmount += amount;
       }
     }
     lines.add('合计,,${_fmtMult(totalMult)},${totalAmount.toStringAsFixed(2)}');
@@ -346,7 +348,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
 
   /// 显示统一设置留下倍数的底部弹窗
   void _showBatchKeepDialog() {
-    _batchKeepCtrl.text = _batchKeepMultiplier > 0 ? _batchKeepMultiplier.toStringAsFixed(0) : '';
+    _batchKeepCtrl.text = _batchKeepMultiplier > 0 ? _fmtMult(_batchKeepMultiplier) : '';
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -733,7 +735,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                     child: OutlinedButton.icon(
                       onPressed: _showBatchKeepDialog,
                       icon: const Icon(Icons.edit, size: 18),
-                      label: Text(_batchKeepMultiplier > 0 ? '留下${_batchKeepMultiplier.toStringAsFixed(0)}倍' : '设置留下倍数'),
+                      label: Text(_batchKeepMultiplier > 0 ? '留下${_fmtMult(_batchKeepMultiplier)}倍' : '设置留下倍数'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.primary,
                         side: BorderSide(color: AppColors.primary),
