@@ -6,7 +6,7 @@ import 'package:screenshot/screenshot.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:image_gallery_saver/image_gallery_saver.dart';
+import 'package:gal/gal.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/draw_record.dart';
 import '../../services/trend_service.dart';
@@ -99,7 +99,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
       if (Platform.isAndroid || Platform.isIOS) {
         final status = await Permission.photos.request();
         if (status.isGranted) {
-          await ImageGallerySaver.saveFile(tempFile.path, name: fileName);
+          await Gal.putImage(tempFile.path);
           if (mounted) {
             ToastUtil.success(context, '已保存到手机相册');
           }
