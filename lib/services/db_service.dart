@@ -1,4 +1,4 @@
-﻿import 'package:sqflite/sqflite.dart';
+import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'dart:async';
 import '../models/bet_record.dart';
@@ -145,8 +145,8 @@ class DatabaseHelper {
         export_multiplier REAL DEFAULT 0.0,
         amount REAL DEFAULT 0.0,
         base_amount REAL DEFAULT 2.0,
-        batch_id TEXT DEFAULT '''',
-        export_mode TEXT DEFAULT ''copy'',
+        batch_id TEXT DEFAULT '',
+        export_mode TEXT DEFAULT 'copy',
         create_time TEXT NOT NULL
       )
     """);
@@ -292,6 +292,7 @@ class DatabaseHelper {
       } catch (e) {
         print('Database upgrade v12 error: $e');
       }
+    }
     if (oldVersion < 13) {
       try {
         await _createTableIfNotExists(db, 'export_history', """
@@ -304,8 +305,8 @@ class DatabaseHelper {
             export_multiplier REAL DEFAULT 0.0,
             amount REAL DEFAULT 0.0,
             base_amount REAL DEFAULT 2.0,
-            batch_id TEXT DEFAULT '''',
-            export_mode TEXT DEFAULT ''copy'',
+            batch_id TEXT DEFAULT '',
+            export_mode TEXT DEFAULT 'copy',
             create_time TEXT NOT NULL
           )
         """);
@@ -314,7 +315,6 @@ class DatabaseHelper {
       } catch (e) {
         print('Database upgrade v13 error: $e');
       }
-    }
     }
   }
 
