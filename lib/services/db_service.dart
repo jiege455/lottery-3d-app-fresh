@@ -6,6 +6,7 @@ import '../models/draw_record.dart';
 import '../models/app_settings.dart';
 import '../models/template_record.dart';
 import '../models/custom_parse_rule.dart';
+import '../models/export_history.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -36,7 +37,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 12, onCreate: _onCreate, onUpgrade: _onUpgrade);
+    return await openDatabase(path, version: 13, onCreate: _onCreate, onUpgrade: _onUpgrade);
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -134,6 +135,23 @@ class DatabaseHelper {
       )
     ''');
 
+    await db.execute('''
+      CREATE TABLE export_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        number TEXT NOT NULL,
+        play_type TEXT NOT NULL,
+        play_type_name TEXT NOT NULL,
+        lottery_type INTEGER DEFAULT 1,
+        export_multiplier REAL DEFAULT 0.0,
+        amount REAL DEFAULT 0.0,
+        base_amount REAL DEFAULT 2.0,
+        batch_id TEXT DEFAULT '''',
+        export_mode TEXT DEFAULT ''copy'',
+        create_time TEXT NOT NULL
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_export_history_time ON export_history(create_time)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_export_history_lottery ON export_history(lottery_type)');
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -274,6 +292,29 @@ class DatabaseHelper {
       } catch (e) {
         print('Database upgrade v12 error: $e');
       }
+    if (oldVersion < 13) {
+      try {
+        await _createTableIfNotExists(db, 'export_history', '''
+          CREATE TABLE export_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            number TEXT NOT NULL,
+            play_type TEXT NOT NULL,
+            play_type_name TEXT NOT NULL,
+            lottery_type INTEGER DEFAULT 1,
+            export_multiplier REAL DEFAULT 0.0,
+            amount REAL DEFAULT 0.0,
+            base_amount REAL DEFAULT 2.0,
+            batch_id TEXT DEFAULT '''',
+            export_mode TEXT DEFAULT ''copy'',
+            create_time TEXT NOT NULL
+          )
+        ''');
+        await _createIndexIfNotExists(db, 'idx_export_history_time', 'export_history', 'create_time');
+        await _createIndexIfNotExists(db, 'idx_export_history_lottery', 'export_history', 'lottery_type');
+      } catch (e) {
+        print('Database upgrade v13 error: $e');
+      }
+    }
     }
   }
 
@@ -996,6 +1037,114 @@ class DatabaseHelper {
       }
     } catch (e) {
       print('close error: $e');
+    }
+  }
+
+  // ========== 提取历史相关方法 ==========
+
+  Future<int> insertExportHistory(ExportHistory record) async {
+    try {
+      final db = await database;
+      return await db.insert('export_history', record.toMap());
+    } catch (e) {
+      print('insertExportHistory error: $e');
+      return -1;
+    }
+  }
+
+  Future<void> insertExportHistoryBatch(List<ExportHistory> records) async {
+    try {
+      final db = await database;
+      final batch = db.batch();
+      for (final record in records) {
+        batch.insert('export_history', record.toMap());
+      }
+      await batch.commit(noResult: true);
+    } catch (e) {
+      print('insertExportHistoryBatch error: $e');
+    }
+  }
+
+  Future<List<ExportHistory>> getExportHistory({
+    int? lotteryType,
+    DateTime? startDate,
+    DateTime? endDate,
+    int limit = 200,
+    int offset = 0,
+  }) async {
+    try {
+      final db = await database;
+      final conditions = <String>[];
+      final args = <dynamic>[];
+      if (lotteryType != null && lotteryType > 0) {
+        conditions.add('lottery_type = ?');
+        args.add(lotteryType);
+      }
+      if (startDate != null) {
+        conditions.add('create_time >= ?');
+        args.add(startDate.toIso8601String());
+      }
+      if (endDate != null) {
+        conditions.add('create_time <= ?');
+        args.add(endDate.toIso8601String());
+      }
+      final where = conditions.isNotEmpty ? 'WHERE ${conditions.join(' AND ')}' : '';
+      final result = await db.rawQuery(
+        'SELECT * FROM export_history $where ORDER BY create_time DESC LIMIT ? OFFSET ?',
+        [...args, limit, offset],
+      );
+      return result.map((map) => ExportHistory.fromMap(map)).toList();
+    } catch (e) {
+      print('getExportHistory error: $e');
+      return [];
+    }
+  }
+
+  Future<int> getExportHistoryCount({
+    int? lotteryType,
+    DateTime? startDate,
+    DateTime? endDate,
+  }) async {
+    try {
+      final db = await database;
+      final conditions = <String>[];
+      final args = <dynamic>[];
+      if (lotteryType != null && lotteryType > 0) {
+        conditions.add('lottery_type = ?');
+        args.add(lotteryType);
+      }
+      if (startDate != null) {
+        conditions.add('create_time >= ?');
+        args.add(startDate.toIso8601String());
+      }
+      if (endDate != null) {
+        conditions.add('create_time <= ?');
+        args.add(endDate.toIso8601String());
+      }
+      final where = conditions.isNotEmpty ? 'WHERE ${conditions.join(' AND ')}' : '';
+      final result = await db.rawQuery('SELECT COUNT(*) as cnt FROM export_history $where', args);
+      return (result.first['cnt'] as int?) ?? 0;
+    } catch (e) {
+      print('getExportHistoryCount error: $e');
+      return 0;
+    }
+  }
+
+  Future<void> deleteExportHistory(int id) async {
+    try {
+      final db = await database;
+      await db.delete('export_history', where: 'id = ?', whereArgs: [id]);
+    } catch (e) {
+      print('deleteExportHistory error: $e');
+    }
+  }
+
+  Future<void> clearExportHistory() async {
+    try {
+      final db = await database;
+      await db.delete('export_history');
+    } catch (e) {
+      print('clearExportHistory error: $e');
     }
   }
 }

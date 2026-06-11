@@ -745,18 +745,6 @@ class _BetHistoryListState extends State<BetHistoryList> {
                     onPressed: () => _showBatchEditDialog(batchId, bets),
                     child: Text('编辑', style: TextStyle(fontSize: 11, color: AppColors.primary)),
                   ),
-                  TextButton(
-                    onPressed: () {
-                      // 点击跳转到倍数管理页面，传入该批次的所有记录
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => MultiplierManagePage(bets: bets, batchId: batchId),
-                        ),
-                      );
-                    },
-                    child: Text('倍数导出', style: TextStyle(fontSize: 11, color: AppColors.success)),
-                  ),
                 ],
               ),
               Row(
