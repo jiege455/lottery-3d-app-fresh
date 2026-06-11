@@ -283,8 +283,6 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         }
       }
     }
-      exportMultipliers[bet.id!] = exportMult;
-    }
 
     // 检查是否有实际可提取的记录（提取倍数>0）
     final hasExportable = exportMultipliers.values.any((v) => v > 0.001);
