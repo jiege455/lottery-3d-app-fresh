@@ -648,12 +648,12 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
             child: _filteredBets.isEmpty
                 ? const Center(child: Text('没有符合条件的记录', style: TextStyle(color: AppColors.textSecondary)))
                 : GridView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3, // 一行3列
-                      childAspectRatio: 1.0, // 卡片更矮，一屏显示更多
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
+                      crossAxisCount: 4, // 一行3列
+                      childAspectRatio: 1.5, // 卡片更矮，一屏显示更多
+                      crossAxisSpacing: 4,
+                      mainAxisSpacing: 4,
                     ),
                     itemCount: _filteredBets.length,
                     itemBuilder: (context, index) {
@@ -681,7 +681,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                                 });
                               },
                         child: Container(
-                          padding: const EdgeInsets.all(4),
+                          padding: const EdgeInsets.all(2),
                           decoration: BoxDecoration(
                             color: fullyExported ? Colors.grey.withAlpha(20) : (isSelected ? AppColors.primary.withAlpha(20) : Colors.white),
                             borderRadius: BorderRadius.circular(8),
@@ -698,12 +698,11 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                                 children: [
                                   Icon(
                                     isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
-                                    size: 14,
+                                    size: 10,
                                     color: fullyExported
                                         ? Colors.grey
                                         : (isSelected ? AppColors.primary : Colors.grey),
                                   ),
-                                  const SizedBox(width: 2),
                                   Expanded(
                                     child: Text(
                                       bet.number,
@@ -719,41 +718,37 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                               ),
                               // 玩法标签
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 0),
                                 decoration: BoxDecoration(
                                   color: playColor.withAlpha(26),
                                   borderRadius: BorderRadius.circular(3),
                                 ),
                                 child: Text(
                                   bet.playTypeName,
-                                  style: TextStyle(fontSize: 8, color: playColor, fontWeight: FontWeight.w500),
+                                  style: TextStyle(fontSize: 6, color: playColor, fontWeight: FontWeight.w500),
                                 ),
                               ),
                               // 倍数信息紧凑排列
                               Text(
-                                '总${_fmtMult(bet.multiplier)}倍',
-                                style: TextStyle(fontSize: 9, color: AppColors.textSecondary, height: 1.1),
-                              ),
-                              Text(
-                                '剩${_fmtMult(bet.remainingMultiplier)}倍',
-                                style: TextStyle(fontSize: 9, color: AppColors.textSecondary, height: 1.1),
+                                '总${_fmtMult(bet.multiplier)} 剩${_fmtMult(bet.remainingMultiplier)}',
+                                style: TextStyle(fontSize: 7, color: AppColors.textSecondary, height: 1.0),
                               ),
                               // 本次提取（红色标注，计算值）
                               if (exportMult > 0.001)
                                 Text(
                                   '提${_fmtMult(exportMult)}倍',
-                                  style: const TextStyle(fontSize: 9, color: AppColors.danger, fontWeight: FontWeight.bold, height: 1.2),
+                                  style: const TextStyle(fontSize: 8, color: AppColors.danger, fontWeight: FontWeight.bold, height: 1.0),
                                 )
                               else
                                 const Text(
                                   '—',
-                                  style: TextStyle(fontSize: 9, color: Colors.grey, height: 1.2),
+                                  style: TextStyle(fontSize: 8, color: Colors.grey, height: 1.0),
                                 ),
                               // 金额显示（提取倍数 × 每注金额）
                               if (exportMult > 0.001)
                                 Text(
                                   '金${(exportMult * bet.baseAmount).toStringAsFixed(0)}元',
-                                  style: const TextStyle(fontSize: 9, color: AppColors.success, fontWeight: FontWeight.w500, height: 1.2),
+                                  style: const TextStyle(fontSize: 7, color: AppColors.success, fontWeight: FontWeight.w500, height: 1.0),
                                 ),
                             ],
                           ),
