@@ -282,7 +282,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         for (final origId in originalIds) {
           final origBet = _allBets.firstWhere((b) => b.id == origId, orElse: () => bet);
           final exportMult = (origBet.remainingMultiplier - _batchKeepMultiplier)
-              .clamp(0, origBet.remainingMultiplier);
+              .clamp(0.0, origBet.remainingMultiplier) as double;
           exportMultipliers[origId] = exportMult;
           exportBets.add(origBet);
         }
