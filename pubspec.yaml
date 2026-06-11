@@ -25,7 +25,6 @@ dependencies:
   fl_chart: ^0.68.0
   screenshot: ^3.0.0
   permission_handler: ^11.0.1
-  gal: ^2.3.0
 
 dev_dependencies:
   flutter_test:
