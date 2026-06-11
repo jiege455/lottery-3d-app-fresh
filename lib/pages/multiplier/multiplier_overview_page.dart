@@ -264,7 +264,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     }
 
     // 收集勾选记录并计算每条的本提取倍数（基于“留下倍数”设置）
-    // 合并记录需展开为原始记录，按比例分配提取倍数
+    // 合并记录展开后，每条原记录独立计算：提取 = 各自剩余 - 留下
     final exportBets = <BetRecord>[];
     final exportMultipliers = <int, double>{};
     for (final bet in _filteredBets) {
@@ -278,17 +278,12 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         final exportMult = _calcExportMultiplier(bet);
         exportMultipliers[bet.id!] = exportMult;
       } else {
-        // 合并记录：按比例分配给每条原始记录
-        final totalRemaining = bet.remainingMultiplier;
-        final totalExport = _calcExportMultiplier(bet);
+        // 合并记录：每条原记录各自减留下倍数，独立计算
         for (final origId in originalIds) {
           final origBet = _allBets.firstWhere((b) => b.id == origId, orElse: () => bet);
-          if (totalRemaining > 0.001) {
-            final ratio = origBet.remainingMultiplier / totalRemaining;
-            exportMultipliers[origId] = totalExport * ratio;
-          } else {
-            exportMultipliers[origId] = 0.0;
-          }
+          final exportMult = (origBet.remainingMultiplier - _batchKeepMultiplier)
+              .clamp(0, origBet.remainingMultiplier);
+          exportMultipliers[origId] = exportMult;
           exportBets.add(origBet);
         }
       }
