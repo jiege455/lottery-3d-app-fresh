@@ -42,6 +42,8 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   bool _sortDesc = true;
   // 导出操作是否正在进行中
   bool _isExporting = false;
+  // 合并映射：merged记录ID → 原始记录ID列表（同号码+同玩法合并）
+  final Map<int, List<int>> _mergedIdMap = {};
   // 用户统一设置的留下倍数（默认0=全部提取）
   double _batchKeepMultiplier = 0;
   // 当前彩种筛选：0=全部, 1=福彩3D, 2=排列三
@@ -117,6 +119,32 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       final cmp = a.remainingMultiplier.compareTo(b.remainingMultiplier);
       return _sortDesc ? -cmp : cmp;
     });
+
+    // 合并同号码+同玩法+同彩种的记录
+    _mergedIdMap.clear();
+    final mergedList = <BetRecord>[];
+    final seen = <String, int>{}; // key → mergedList index
+    for (final bet in list) {
+      if (bet.id == null) {
+        mergedList.add(bet);
+        continue;
+      }
+      final key = '${bet.number}_${bet.playType}_${bet.lotteryType}';
+      if (seen.containsKey(key)) {
+        final idx = seen[key]!;
+        final existing = mergedList[idx];
+        mergedList[idx] = existing.copyWith(
+          multiplier: existing.multiplier + bet.multiplier,
+          exportedMultiplier: existing.exportedMultiplier + bet.exportedMultiplier,
+        );
+        _mergedIdMap[existing.id!]!.add(bet.id!);
+      } else {
+        seen[key] = mergedList.length;
+        mergedList.add(bet);
+        _mergedIdMap[bet.id!] = [bet.id!];
+      }
+    }
+    list = mergedList;
 
     setState(() {
       _filteredBets = list;
@@ -225,14 +253,36 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       return;
     }
 
-    // 收集勾选记录并计算每条的本提取倍数（基于"留下倍数"设置）
+    // 收集勾选记录并计算每条的本提取倍数（基于“留下倍数”设置）
+    // 合并记录需展开为原始记录，按比例分配提取倍数
     final exportBets = <BetRecord>[];
     final exportMultipliers = <int, double>{};
     for (final bet in _filteredBets) {
       if (bet.id == null) continue;
       if (!_selectedIds.contains(bet.id)) continue;
-      exportBets.add(bet);
-      final exportMult = _calcExportMultiplier(bet);
+
+      final originalIds = _mergedIdMap[bet.id];
+      if (originalIds == null || originalIds.length <= 1) {
+        // 单个记录，直接使用
+        exportBets.add(bet);
+        final exportMult = _calcExportMultiplier(bet);
+        exportMultipliers[bet.id!] = exportMult;
+      } else {
+        // 合并记录：按比例分配给每条原始记录
+        final totalRemaining = bet.remainingMultiplier;
+        final totalExport = _calcExportMultiplier(bet);
+        for (final origId in originalIds) {
+          final origBet = _allBets.firstWhere((b) => b.id == origId, orElse: () => bet);
+          if (totalRemaining > 0.001) {
+            final ratio = origBet.remainingMultiplier / totalRemaining;
+            exportMultipliers[origId] = totalExport * ratio;
+          } else {
+            exportMultipliers[origId] = 0.0;
+          }
+          exportBets.add(origBet);
+        }
+      }
+    }
       exportMultipliers[bet.id!] = exportMult;
     }
 
@@ -529,11 +579,20 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
           TextButton(
             onPressed: () {
               setState(() {
-                final selectable = _filteredBets.where((b) => !_isFullyExported(b) && b.id != null).toList();
-                if (_selectedIds.length == selectable.length) {
+                // 收集所有可选记录的原始ID（包括合并记录的底层ID）
+                final allSelectableIds = <int>{};
+                for (final b in _filteredBets) {
+                  if (_isFullyExported(b) || b.id == null) continue;
+                  final ids = _mergedIdMap[b.id] ?? [b.id];
+                  if (ids != null) allSelectableIds.addAll(ids.toSet());
+                }
+                // 判断是否全选：通过比较代表性ID的选中数
+                final selectedRepIds = _filteredBets.where((b) => b.id != null && _selectedIds.contains(b.id)).length;
+                final totalRepIds = _filteredBets.where((b) => !_isFullyExported(b) && b.id != null).length;
+                if (selectedRepIds == totalRepIds) {
                   _selectedIds.clear();
                 } else {
-                  _selectedIds.addAll(selectable.map((b) => b.id!).toSet());
+                  _selectedIds.addAll(allSelectableIds);
                 }
               });
             },
@@ -673,10 +732,20 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                             ? null // 已完全导出或ID为空的记录不可勾选
                             : () {
                                 setState(() {
-                                  if (isSelected) {
-                                    _selectedIds.remove(bet.id);
+                                  final mergedIds = _mergedIdMap[bet.id] ?? [bet.id];
+                                  if (mergedIds == null || mergedIds.length <= 1) {
+                                    if (isSelected) {
+                                      _selectedIds.remove(bet.id);
+                                    } else {
+                                      _selectedIds.add(bet.id!);
+                                    }
                                   } else {
-                                    _selectedIds.add(bet.id!);
+                                    // 合并记录：同时切换所有底层ID
+                                    if (isSelected) {
+                                      _selectedIds.removeAll(mergedIds.toSet());
+                                    } else {
+                                      _selectedIds.addAll(mergedIds.toSet());
+                                    }
                                   }
                                 });
                               },
