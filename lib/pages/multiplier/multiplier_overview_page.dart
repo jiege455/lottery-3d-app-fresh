@@ -581,7 +581,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                 final allSelectableIds = <int>{};
                 for (final b in _filteredBets) {
                   if (_isFullyExported(b) || b.id == null) continue;
-                  final ids = _mergedIdMap[b.id] ?? [b.id];
+                  final ids = _mergedIdMap[b.id!] ?? [b.id!];
                   if (ids != null) allSelectableIds.addAll(ids.toSet());
                 }
                 // 判断是否全选：通过比较代表性ID的选中数
@@ -730,7 +730,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                             ? null // 已完全导出或ID为空的记录不可勾选
                             : () {
                                 setState(() {
-                                  final mergedIds = _mergedIdMap[bet.id] ?? [bet.id];
+                                  final mergedIds = _mergedIdMap[bet.id!] ?? [bet.id!];
                                   if (mergedIds == null || mergedIds.length <= 1) {
                                     if (isSelected) {
                                       _selectedIds.remove(bet.id);
