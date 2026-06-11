@@ -79,14 +79,14 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('????'),
-        content: const Text('???????????????????????'),
+        title: const Text('确认清除'),
+        content: const Text('确定要清除所有提取历史记录吗？此操作不可撤销。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('??')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('??', style: TextStyle(color: Colors.white)),
+            child: const Text('确定', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -127,7 +127,7 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
 
   String _exportModeLabel(String mode) {
     switch (mode) {
-      case 'copy': return '??';
+      case 'copy': return '复制';
       case 'txt': return 'TXT';
       case 'csv': return 'CSV';
       default: return mode;
@@ -143,12 +143,12 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('????'),
+        title: const Text('提取历史'),
         actions: [
           if (_records.isNotEmpty)
             IconButton(
               icon: const Icon(Icons.delete_sweep, size: 20),
-              tooltip: '????',
+              tooltip: '清除全部',
               onPressed: _clearAll,
             ),
         ],
@@ -166,10 +166,10 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildStatItem('???', '$totalBatches?'),
-                _buildStatItem('???', '${_records.length}?'),
-                _buildStatItem('????', '${_fmtMult(totalMult)}?'),
-                _buildStatItem('????', '${totalAmount.toStringAsFixed(0)}?'),
+                _buildStatItem('总批次', '$totalBatches批'),
+                _buildStatItem('总记录', '${_records.length}条'),
+                _buildStatItem('总倍数', '${_fmtMult(totalMult)}倍'),
+                _buildStatItem('总金额', '${totalAmount.toStringAsFixed(0)}元'),
               ],
             ),
           ),
@@ -178,19 +178,19 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
             child: Row(children: [
               Expanded(
                 child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-                  _buildFilterChip('??', 0, _lotteryTypeFilter == 0),
+                  _buildFilterChip('全部', 0, _lotteryTypeFilter == 0),
                   const SizedBox(width: 6),
-                  _buildFilterChip('??3D', 1, _lotteryTypeFilter == 1),
+                  _buildFilterChip('福彩3D', 1, _lotteryTypeFilter == 1),
                   const SizedBox(width: 6),
-                  _buildFilterChip('???', 2, _lotteryTypeFilter == 2),
+                  _buildFilterChip('排列三', 2, _lotteryTypeFilter == 2),
                 ])),
               ),
               const SizedBox(width: 8),
-              _buildDateChip('??', _startDate, true),
+              _buildDateChip('开始', _startDate, true),
               const SizedBox(width: 4),
               const Text('~', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               const SizedBox(width: 4),
-              _buildDateChip('??', _endDate, false),
+              _buildDateChip('结束', _endDate, false),
             ]),
           ),
           const SizedBox(height: 8),
@@ -201,7 +201,7 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
                     ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                         Icon(Icons.history, size: 48, color: Colors.grey[300]),
                         const SizedBox(height: 8),
-                        Text('??????', style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
+                        Text('暂无提取记录', style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
                       ]))
                     : NotificationListener<ScrollNotification>(
                         onNotification: (n) {
@@ -253,8 +253,8 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
                 Text(DateFormat('HH:mm').format(batch.time), style: TextStyle(fontSize: 10, color: AppColors.textSecondary)),
               ])),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${batch.records.length}???', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-                Text('?? ${_fmtMult(batchMult)}? / ${batchAmount.toStringAsFixed(0)}?', style: TextStyle(fontSize: 11, color: AppColors.danger)),
+                Text('${batch.records.length}个号码', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                Text('提 ${_fmtMult(batchMult)}倍 / ${batchAmount.toStringAsFixed(0)}元', style: TextStyle(fontSize: 11, color: AppColors.danger)),
               ])),
               IconButton(icon: const Icon(Icons.copy, size: 16), padding: EdgeInsets.zero, constraints: const BoxConstraints(), tooltip: '复制', onPressed: () => _copyBatch(batch)),
               const SizedBox(width: 4),
@@ -275,9 +275,9 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
                   Expanded(flex: 2, child: Text(r.number, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                   Container(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1), decoration: BoxDecoration(color: AppColors.primary.withAlpha(15), borderRadius: BorderRadius.circular(3)), child: Text(r.playTypeName, style: TextStyle(fontSize: 9, color: AppColors.primary))),
                   const SizedBox(width: 8),
-                  Text('${_fmtMult(r.exportMultiplier)}?', style: const TextStyle(fontSize: 12, color: AppColors.danger, fontWeight: FontWeight.w500)),
+                  Text('${_fmtMult(r.exportMultiplier)}倍', style: const TextStyle(fontSize: 12, color: AppColors.danger, fontWeight: FontWeight.w500)),
                   const SizedBox(width: 8),
-                  Text('${r.amount.toStringAsFixed(0)}?', style: TextStyle(fontSize: 11, color: AppColors.success)),
+                  Text('${r.amount.toStringAsFixed(0)}元', style: TextStyle(fontSize: 11, color: AppColors.success)),
                 ]),
               )),
               const SizedBox(height: 4),
@@ -289,28 +289,38 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
 
 
   void _copyBatch(_BatchGroup batch) {
-    final groups = <String, Map<String, List<String>>>{};
+    final groups = <double, List<String>>{};
+    final groupAmounts = <double, double>{};
     double totalMult = 0;
     double totalAmount = 0;
+    int totalCount = 0;
     for (final r in batch.records) {
-      final m = _fmtMult(r.exportMultiplier);
-      groups.putIfAbsent(r.playTypeName, () => {});
-      groups[r.playTypeName]!.putIfAbsent(m, () => []).add(r.number);
+      groups.putIfAbsent(r.exportMultiplier, () => []).add(r.number);
+      groupAmounts[r.exportMultiplier] = (groupAmounts[r.exportMultiplier] ?? 0) + r.amount;
       totalMult += r.exportMultiplier;
       totalAmount += r.amount;
+      totalCount++;
     }
+
+    final sortedMults = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+
     final lines = <String>[];
-    groups.forEach((playType, multMap) {
-      multMap.forEach((multStr, numbers) {
-        for (var i = 0; i < numbers.length; i += 5) {
-          final end = (i + 5).clamp(0, numbers.length);
-          lines.add('${numbers.sublist(i, end).join(" ")}  $playType  ${multStr}倍');
-        }
-      });
-    });
-    lines.add('');
-    lines.add('合计：提取 ${_fmtMult(totalMult)} 倍  金额 ${totalAmount.toStringAsFixed(0)} 元');
-    Clipboard.setData(ClipboardData(text: lines.join("\n")));
+    for (final mult in sortedMults) {
+      final numbers = groups[mult]!;
+      final multStr = _fmtMult(mult);
+      final count = numbers.length;
+      final groupAmount = groupAmounts[mult]!;
+
+      for (var i = 0; i < numbers.length; i += 5) {
+        final end = (i + 5).clamp(0, numbers.length);
+        lines.add(numbers.sublist(i, end).join(' '));
+      }
+      lines.add('${multStr}倍×$count注  金额 ${groupAmount.toStringAsFixed(0)}');
+      lines.add('');
+    }
+
+    lines.add('总合计：提取 ${_fmtMult(totalMult)} 倍  金额 ${totalAmount.toStringAsFixed(0)} 元  共${totalCount}注');
+    Clipboard.setData(ClipboardData(text: lines.join('\n')));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('已复制 ${batch.records.length} 个号码'), duration: const Duration(seconds: 1)),
     );

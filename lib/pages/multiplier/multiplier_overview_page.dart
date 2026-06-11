@@ -190,38 +190,48 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
   }
 
-  /// 构建导出文本内容（合并相同玩法+倍数的号码，每行最多5个号码）
-  /// 末尾自动追加合计行：总提取倍数 和 总金额
+  /// 构建导出文本内容（按倍数分组，同倍数号码放一行，每组独立合计）
+  /// 末尾自动追加总合计行
   String _buildExportText(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
-    // 使用嵌套Map按"玩法→倍数→号码列表"分组，避免字符串拼接分隔符冲突
-    final groups = <String, Map<String, List<String>>>{};
+    // 按倍数值分组：multValue → 号码列表
+    final groups = <double, List<String>>{};
+    final groupAmounts = <double, double>{}; // multValue → 该组累加金额
     double totalMult = 0; // 合计提取倍数
     double totalAmount = 0; // 合计金额
+    int totalCount = 0; // 总注数
     for (final bet in exportBets) {
       final mult = exportMultipliers[bet.id] ?? 0;
       if (mult <= 0.001) continue; // 跳过提取为0的记录
-      final multStr = _fmtMult(mult);
-      groups.putIfAbsent(bet.playTypeName, () => {});
-      groups[bet.playTypeName]!.putIfAbsent(multStr, () => []).add(bet.number);
+      groups.putIfAbsent(mult, () => []).add(bet.number);
+      groupAmounts[mult] = (groupAmounts[mult] ?? 0) + mult * bet.baseAmount;
       totalMult += mult;
       totalAmount += mult * bet.baseAmount;
+      totalCount++;
     }
 
-    final lines = <String>[];
-    groups.forEach((playType, multMap) {
-      multMap.forEach((multStr, numbers) {
-        // 每行最多5个号码，超出则换行
-        for (var i = 0; i < numbers.length; i += 5) {
-          final end = (i + 5).clamp(0, numbers.length);
-          final batch = numbers.sublist(i, end);
-          lines.add('${batch.join(' ')}  $playType  ${multStr}倍');
-        }
-      });
-    });
+    // 按倍数从高到低排序
+    final sortedMults = groups.keys.toList()..sort((a, b) => b.compareTo(a));
 
-    // 追加合计行
-    lines.add('');
-    lines.add('合计：提取 ${_fmtMult(totalMult)} 倍  金额 ${totalAmount.toStringAsFixed(2)} 元');
+    final lines = <String>[];
+    for (final mult in sortedMults) {
+      final numbers = groups[mult]!;
+      final multStr = _fmtMult(mult);
+      final count = numbers.length;
+      final groupAmount = groupAmounts[mult]!;
+
+      // 号码行：每行最多5个号码，超出换行
+      for (var i = 0; i < numbers.length; i += 5) {
+        final end = (i + 5).clamp(0, numbers.length);
+        lines.add(numbers.sublist(i, end).join(' '));
+      }
+      // 小计行
+      lines.add('${multStr}倍×$count注  金额 ${groupAmount.toStringAsFixed(0)}');
+      // 组间空行
+      lines.add('');
+    }
+
+    // 总合计行
+    lines.add('总合计：提取 ${_fmtMult(totalMult)} 倍  金额 ${totalAmount.toStringAsFixed(0)} 元  共${totalCount}注');
 
     return lines.join('\n');
   }
