@@ -41,7 +41,7 @@ class DatabaseHelper {
   }
 
   Future<void> _onCreate(Database db, int version) async {
-    await db.execute('''
+    await db.execute("""
       CREATE TABLE bet_records (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         number TEXT NOT NULL,
@@ -56,13 +56,13 @@ class DatabaseHelper {
         checked_issue TEXT DEFAULT '',
         exported_multiplier REAL DEFAULT 0.0
       )
-    ''');
+    """);
     await db.execute('CREATE INDEX idx_bet_lottery_type ON bet_records(lottery_type)');
     await db.execute('CREATE INDEX idx_bet_batch_id ON bet_records(batch_id)');
     await db.execute('CREATE INDEX idx_bet_create_time ON bet_records(create_time)');
     await db.execute('CREATE INDEX idx_bet_play_type ON bet_records(play_type)');
 
-    await db.execute('''
+    await db.execute("""
       CREATE TABLE draw_records (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         issue TEXT NOT NULL,
@@ -73,28 +73,28 @@ class DatabaseHelper {
         draw_date TEXT NOT NULL,
         lottery_type INTEGER DEFAULT 1
       )
-    ''');
+    """);
     await db.execute('CREATE INDEX idx_draw_lottery_type ON draw_records(lottery_type)');
     await db.execute('CREATE INDEX idx_draw_date ON draw_records(draw_date)');
     await db.execute('CREATE INDEX idx_draw_issue ON draw_records(issue)');
 
-    await db.execute('''
+    await db.execute("""
       CREATE TABLE settings (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         default_multiplier REAL DEFAULT 1.0,
         default_lottery_type INTEGER DEFAULT 1,
         last_backup_time TEXT DEFAULT ''
       )
-    ''');
-    await db.execute('''
+    """);
+    await db.execute("""
       CREATE TABLE play_type_amounts (
         play_type TEXT PRIMARY KEY,
         amount REAL NOT NULL,
         win_amount REAL DEFAULT 0.0
       )
-    ''');
+    """);
 
-    await db.execute('''
+    await db.execute("""
       CREATE TABLE custom_format_rules (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
@@ -104,11 +104,11 @@ class DatabaseHelper {
         enabled INTEGER DEFAULT 1,
         create_time TEXT NOT NULL
       )
-    ''');
+    """);
 
     await db.insert('settings', {'id': 1, 'default_multiplier': 2.0, 'default_lottery_type': 1, 'last_backup_time': ''}, conflictAlgorithm: ConflictAlgorithm.replace);
 
-    await db.execute('''
+    await db.execute("""
       CREATE TABLE templates (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
@@ -119,9 +119,9 @@ class DatabaseHelper {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )
-    ''');
+    """);
 
-    await db.execute('''
+    await db.execute("""
       CREATE TABLE custom_parse_rules (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
@@ -133,9 +133,9 @@ class DatabaseHelper {
         priority INTEGER DEFAULT 100,
         created_at TEXT NOT NULL
       )
-    ''');
+    """);
 
-    await db.execute('''
+    await db.execute("""
       CREATE TABLE export_history (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         number TEXT NOT NULL,
@@ -149,7 +149,7 @@ class DatabaseHelper {
         export_mode TEXT DEFAULT ''copy'',
         create_time TEXT NOT NULL
       )
-    ''');
+    """);
     await db.execute('CREATE INDEX IF NOT EXISTS idx_export_history_time ON export_history(create_time)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_export_history_lottery ON export_history(lottery_type)');
   }
@@ -171,14 +171,14 @@ class DatabaseHelper {
             default_lottery_type INTEGER DEFAULT 1,
             last_backup_time TEXT DEFAULT ''
           )
-        ''');
+        """);
         await _createTableIfNotExists(db, 'play_type_amounts', '''
           CREATE TABLE play_type_amounts (
             play_type TEXT PRIMARY KEY,
             amount REAL NOT NULL,
             win_amount REAL DEFAULT 0.0
           )
-        ''');
+        """);
         await _ensureSettingsRow(db);
         await _createIndexIfNotExists(db, 'idx_bet_lottery_type', 'bet_records', 'lottery_type');
         await _createIndexIfNotExists(db, 'idx_bet_batch_id', 'bet_records', 'batch_id');
@@ -216,9 +216,9 @@ class DatabaseHelper {
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
           )
-        ''');
+        """);
         await db.execute('DROP TABLE IF EXISTS custom_format_rules');
-        await db.execute('''
+        await db.execute("""
           CREATE TABLE custom_format_rules (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -228,7 +228,7 @@ class DatabaseHelper {
             enabled INTEGER DEFAULT 1,
             create_time TEXT NOT NULL
           )
-        ''');
+        """);
       } catch (e) {
         print('Database upgrade v5 error: $e');
       }
@@ -277,7 +277,7 @@ class DatabaseHelper {
             priority INTEGER DEFAULT 100,
             created_at TEXT NOT NULL
           )
-        ''');
+        """);
       } catch (e) {
         print('Database upgrade v11 error: $e');
       }
@@ -294,7 +294,7 @@ class DatabaseHelper {
       }
     if (oldVersion < 13) {
       try {
-        await _createTableIfNotExists(db, 'export_history', '''
+        await _createTableIfNotExists(db, 'export_history', """
           CREATE TABLE export_history (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             number TEXT NOT NULL,
@@ -308,7 +308,7 @@ class DatabaseHelper {
             export_mode TEXT DEFAULT ''copy'',
             create_time TEXT NOT NULL
           )
-        ''');
+        """);
         await _createIndexIfNotExists(db, 'idx_export_history_time', 'export_history', 'create_time');
         await _createIndexIfNotExists(db, 'idx_export_history_lottery', 'export_history', 'lottery_type');
       } catch (e) {
