@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/export_history.dart';
 import '../../services/db_service.dart';
@@ -255,6 +256,8 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
                 Text('${batch.records.length}???', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
                 Text('?? ${_fmtMult(batchMult)}? / ${batchAmount.toStringAsFixed(0)}?', style: TextStyle(fontSize: 11, color: AppColors.danger)),
               ])),
+              IconButton(icon: const Icon(Icons.copy, size: 16), padding: EdgeInsets.zero, constraints: const BoxConstraints(), tooltip: '复制', onPressed: () => _copyBatch(batch)),
+              const SizedBox(width: 4),
               Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), decoration: BoxDecoration(color: AppColors.primary.withAlpha(20), borderRadius: BorderRadius.circular(4)), child: Text(_exportModeLabel(batch.mode), style: TextStyle(fontSize: 10, color: AppColors.primary))),
               const SizedBox(width: 4),
               Icon(expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: 18, color: AppColors.textSecondary),
@@ -281,6 +284,35 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
             ]),
           ),
       ]),
+    );
+  }
+
+
+  void _copyBatch(_BatchGroup batch) {
+    final groups = <String, Map<String, List<String>>>{};
+    double totalMult = 0;
+    double totalAmount = 0;
+    for (final r in batch.records) {
+      final m = _fmtMult(r.exportMultiplier);
+      groups.putIfAbsent(r.playTypeName, () => {});
+      groups[r.playTypeName]!.putIfAbsent(m, () => []).add(r.number);
+      totalMult += r.exportMultiplier;
+      totalAmount += r.amount;
+    }
+    final lines = <String>[];
+    groups.forEach((playType, multMap) {
+      multMap.forEach((multStr, numbers) {
+        for (var i = 0; i < numbers.length; i += 5) {
+          final end = (i + 5).clamp(0, numbers.length);
+          lines.add('${numbers.sublist(i, end).join(" ")}  $playType  ${multStr}倍');
+        }
+      });
+    });
+    lines.add('');
+    lines.add('合计：提取 ${_fmtMult(totalMult)} 倍  金额 ${totalAmount.toStringAsFixed(0)} 元');
+    Clipboard.setData(ClipboardData(text: lines.join("\n")));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已复制 ${batch.records.length} 个号码'), duration: const Duration(seconds: 1)),
     );
   }
 
