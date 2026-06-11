@@ -464,9 +464,17 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
                       testResult = '匹配失败：文本不符合正则表达式';
                     });
                   }
+                } on FormatException {
+                  setState(() {
+                    testResult = '正则表达式语法错误，请检查括号是否配对、特殊字符是否正确';
+                  });
+                } on RangeError {
+                  setState(() {
+                    testResult = '捕获组编号超出范围，请检查号码捕获组和倍数捕获组的编号是否正确';
+                  });
                 } catch (e) {
                   setState(() {
-                    testResult = '测试出错: $e';
+                    testResult = '测试异常：${e.toString().replaceAll(RegExp(r'\s+'), ' ')}';
                   });
                 }
               },

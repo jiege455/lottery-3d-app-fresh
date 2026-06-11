@@ -5,10 +5,13 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:screenshot/screenshot.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:image_gallery_saver/image_gallery_saver.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/draw_record.dart';
 import '../../services/trend_service.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/toast.dart';
 
 class TrendChartPage extends StatefulWidget {
   const TrendChartPage({super.key});
@@ -86,34 +89,47 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         return;
       }
 
-      // 保存到应用文档目录（无需权限）
-      final directory = await getApplicationDocumentsDirectory();
-      final picturesDir = Directory('${directory.path}/走势图');
-      if (!await picturesDir.exists()) {
-        await picturesDir.create(recursive: true);
+      // 先保存到临时文件，再写入相册
+      final tempDir = await getTemporaryDirectory();
+      final fileName = '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}.png';
+      final tempFile = File('${tempDir.path}/$fileName');
+      await tempFile.writeAsBytes(imageBytes);
+
+      // 请求相册权限并保存到系统相册
+      if (Platform.isAndroid || Platform.isIOS) {
+        final status = await Permission.photos.request();
+        if (status.isGranted) {
+          await ImageGallerySaver.saveFile(tempFile.path, name: fileName);
+          if (mounted) {
+            ToastUtil.success(context, '已保存到手机相册');
+          }
+        } else {
+          // 权限被拒时保存到应用文档目录作为备份
+          final directory = await getApplicationDocumentsDirectory();
+          final picturesDir = Directory('${directory.path}/走势图');
+          if (!await picturesDir.exists()) {
+            await picturesDir.create(recursive: true);
+          }
+          final backupFile = File('${picturesDir.path}/$fileName');
+          await backupFile.writeAsBytes(imageBytes);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('已保存到应用目录（需相册权限才能保存到相册）'),
+                duration: const Duration(seconds: 3),
+                action: SnackBarAction(
+                  label: '去授权',
+                  onPressed: () => openAppSettings(),
+                ),
+              ),
+            );
+          }
+        }
       }
 
-      final fileName = '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}.png';
-      final filePath = '${picturesDir.path}/$fileName';
-      final file = File(filePath);
-      await file.writeAsBytes(imageBytes);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('已保存到: 走势图/$fileName'),
-            duration: const Duration(seconds: 3),
-            action: SnackBarAction(
-              label: '分享',
-              onPressed: () {
-                Share.shareXFiles(
-                  [XFile(filePath)],
-                  text: '$_lotteryName 走势图（最近$_periodCount期）',
-                );
-              },
-            ),
-          ),
-        );
+      // 清理临时文件
+      if (await tempFile.exists()) {
+        await tempFile.delete();
       }
     } catch (e) {
       if (mounted) {
