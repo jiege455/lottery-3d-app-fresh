@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/theme/app_theme.dart';
 
 class NumberFilterPage extends StatefulWidget {
@@ -721,10 +722,27 @@ class _NumberFilterPageState extends State<NumberFilterPage> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('筛选结果', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                decoration: BoxDecoration(color: AppColors.primary.withAlpha(20), borderRadius: BorderRadius.circular(16)),
-                child: Text('共 ${_results.length} 注', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary)),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(color: AppColors.primary.withAlpha(20), borderRadius: BorderRadius.circular(16)),
+                    child: Text('共 ${_results.length} 注', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary)),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    onPressed: _results.isEmpty ? null : () {
+                      Clipboard.setData(ClipboardData(text: _results.join(' ')));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('已复制 ${_results.length} 个号码'), duration: const Duration(seconds: 1)),
+                      );
+                    },
+                    icon: const Icon(Icons.copy, size: 18),
+                    tooltip: '复制全部号码',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                  ),
+                ],
               ),
             ],
           ),
