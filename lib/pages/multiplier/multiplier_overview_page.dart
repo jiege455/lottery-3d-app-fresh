@@ -278,37 +278,35 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         final exportMult = _calcExportMultiplier(bet);
         exportMultipliers[bet.id!] = exportMult;
       } else {
-        // 合并记录：总剩余 - 留 = 总提取，按比例整数分配
+        // 合并记录：总剩余 - 留 = 总提取，按 0.5 步长分配
         final totalRemaining = bet.remainingMultiplier;
         final totalExport = ((totalRemaining - _batchKeepMultiplier).clamp(0.0, totalRemaining) as double);
         if (totalExport <= 0.001) continue;
 
-        // 收集各原记录信息
         final origBets = <BetRecord>[];
-        var allocSum = 0.0;
+        var stepSum = 0.0;
         for (final origId in originalIds) {
           final origBet = _allBets.firstWhere((b) => b.id == origId, orElse: () => bet);
           final ideal = totalExport * origBet.remainingMultiplier / totalRemaining;
-          final floor = (ideal.floorToDouble().clamp(0, origBet.remainingMultiplier) as double);
-          exportMultipliers[origId] = floor;
+          // floor 到最近 0.5 档：0 / 0.5 / 1.0 / 1.5 ...
+          final step = ((ideal * 2.0).floorToDouble() / 2.0).clamp(0.0, origBet.remainingMultiplier);
+          exportMultipliers[origId] = step;
           origBets.add(origBet);
-          allocSum += floor;
+          stepSum += step;
         }
 
-        // 余数补齐：按小数部分从大到小，逐个 +1
-        final leftover = (totalExport - allocSum).round();
-        if (leftover > 0) {
-          final indexed = origBets.asMap().entries.toList();
-          indexed.sort((a, b) {
-            final remA = (totalExport * a.value.remainingMultiplier / totalRemaining) % 1.0;
-            final remB = (totalExport * b.value.remainingMultiplier / totalRemaining) % 1.0;
-            return remB.compareTo(remA); // 降序
-          });
-          for (var i = 0; i < leftover && i < indexed.length; i++) {
-            final origId = indexed[i].value.id!;
-            final current = exportMultipliers[origId]!;
-            if (current < indexed[i].value.remainingMultiplier) {
-              exportMultipliers[origId] = current + 1;
+        // 余数按 0.5 档补到还有容量的记录（不亏不赚）
+        var leftover = totalExport - stepSum;
+        if (leftover >= 0.49) {
+          // 有剩余容量的记录按剩余从大到小排
+          origBets.sort((a, b) => (b.remainingMultiplier - (exportMultipliers[b.id] ?? 0))
+              .compareTo(a.remainingMultiplier - (exportMultipliers[a.id] ?? 0)));
+          for (final origBet in origBets) {
+            if (leftover < 0.49) break;
+            final current = exportMultipliers[origBet.id]!;
+            if (current + 0.5 <= origBet.remainingMultiplier + 0.001) {
+              exportMultipliers[origBet.id!] = current + 0.5;
+              leftover -= 0.5;
             }
           }
         }
