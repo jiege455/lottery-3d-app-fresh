@@ -323,9 +323,9 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
 
       for (var i = 0; i < numbers.length; i += 5) {
         final end = (i + 5).clamp(0, numbers.length);
-        lines.add('$prefix ${numbers.sublist(i, end).join(' ')}');
+        lines.add(numbers.sublist(i, end).join(' '));
       }
-      lines.add('${multStr}倍×$count注  金额 ${groupAmounts[key]!.toStringAsFixed(0)}');
+      lines.add('$prefix${multStr}倍×$count注  金额 ${groupAmounts[key]!.toStringAsFixed(0)}');
       lines.add('');
     }
 
