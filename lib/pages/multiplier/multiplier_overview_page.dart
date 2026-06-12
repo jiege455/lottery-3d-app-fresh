@@ -799,7 +799,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              // 顶部：勾选状态 + 号码
+                              // 顶部：勾选状态 + 号码 + 彩种标签
                               Row(
                                 children: [
                                   Icon(
@@ -809,6 +809,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                                         ? Colors.grey
                                         : (isSelected ? AppColors.primary : Colors.grey),
                                   ),
+                                  const SizedBox(width: 2),
                                   Expanded(
                                     child: Text(
                                       bet.number,
@@ -820,24 +821,36 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
+                                  // 彩种标签（右上角）
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: bet.lotteryType == 1 ? AppColors.danger : AppColors.primary,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                    child: Text(
+                                      bet.lotteryType == 1 ? '福' : '体',
+                                      style: const TextStyle(fontSize: 7, color: Colors.white, fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
                                 ],
                               ),
                               // 玩法标签
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 0),
+                                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
                                 decoration: BoxDecoration(
                                   color: playColor.withAlpha(26),
                                   borderRadius: BorderRadius.circular(3),
                                 ),
                                 child: Text(
                                   bet.playTypeName,
-                                  style: TextStyle(fontSize: 6, color: playColor, fontWeight: FontWeight.w500),
+                                  style: TextStyle(fontSize: 8, color: playColor, fontWeight: FontWeight.w500),
                                 ),
                               ),
                               // 倍数信息紧凑排列
                               Text(
                                 '总${_fmtMult(bet.multiplier)} 剩${_fmtMult(bet.remainingMultiplier)}',
-                                style: TextStyle(fontSize: 7, color: AppColors.textSecondary, height: 1.0),
+                                style: TextStyle(fontSize: 9, color: AppColors.textSecondary, height: 1.0),
                               ),
                               // 本次提取（红色标注，计算值）
                               if (exportMult > 0.001)
@@ -854,7 +867,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                               if (exportMult > 0.001)
                                 Text(
                                   '金${(exportMult * bet.baseAmount).toStringAsFixed(0)}元',
-                                  style: const TextStyle(fontSize: 7, color: AppColors.success, fontWeight: FontWeight.w500, height: 1.0),
+                                  style: const TextStyle(fontSize: 8, color: AppColors.success, fontWeight: FontWeight.w500, height: 1.0),
                                 ),
                             ],
                           ),
