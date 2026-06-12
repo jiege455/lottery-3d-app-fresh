@@ -190,48 +190,54 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
   }
 
-  /// 构建导出文本内容（按倍数分组，同倍数号码放一行，每组独立合计）
+  /// 构建导出文本内容（按彩种+倍数分组，号码行加福/体前缀）
   /// 末尾自动追加总合计行
   String _buildExportText(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
-    // 按倍数值分组：multValue → 号码列表
-    final groups = <double, List<String>>{};
-    final groupAmounts = <double, double>{}; // multValue → 该组累加金额
-    double totalMult = 0; // 合计提取倍数
-    double totalAmount = 0; // 合计金额
-    int totalCount = 0; // 总注数
+    // 按 (lotteryType, multValue) 分组
+    final groups = <String, List<String>>{};
+    final groupAmounts = <String, double>{};
+    double totalAmount = 0;
+    int totalCount = 0;
     for (final bet in exportBets) {
       final mult = exportMultipliers[bet.id] ?? 0;
-      if (mult <= 0.001) continue; // 跳过提取为0的记录
-      groups.putIfAbsent(mult, () => []).add(bet.number);
-      groupAmounts[mult] = (groupAmounts[mult] ?? 0) + mult * bet.baseAmount;
-      totalMult += mult;
+      if (mult <= 0.001) continue;
+      final key = '${bet.lotteryType}_$mult';
+      groups.putIfAbsent(key, () => []).add(bet.number);
+      groupAmounts[key] = (groupAmounts[key] ?? 0) + mult * bet.baseAmount;
       totalAmount += mult * bet.baseAmount;
       totalCount++;
     }
 
-    // 按倍数从高到低排序
-    final sortedMults = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+    // 排序：福彩优先，倍数从高到低
+    final sortedKeys = groups.keys.toList()
+      ..sort((a, b) {
+        final typeA = int.parse(a.split('_')[0]);
+        final typeB = int.parse(b.split('_')[0]);
+        if (typeA != typeB) return typeA.compareTo(typeB);
+        final multA = double.parse(a.split('_')[1]);
+        final multB = double.parse(b.split('_')[1]);
+        return multB.compareTo(multA);
+      });
 
     final lines = <String>[];
-    for (final mult in sortedMults) {
-      final numbers = groups[mult]!;
+    for (final key in sortedKeys) {
+      final parts = key.split('_');
+      final lotteryType = int.parse(parts[0]);
+      final mult = double.parse(parts[1]);
+      final numbers = groups[key]!;
       final multStr = _fmtMult(mult);
       final count = numbers.length;
-      final groupAmount = groupAmounts[mult]!;
+      final prefix = lotteryType == 1 ? '福' : '体';
 
-      // 号码行：每行最多5个号码，超出换行
       for (var i = 0; i < numbers.length; i += 5) {
         final end = (i + 5).clamp(0, numbers.length);
-        lines.add(numbers.sublist(i, end).join(' '));
+        lines.add('$prefix ${numbers.sublist(i, end).join(' ')}');
       }
-      // 小计行
-      lines.add('${multStr}倍×$count注  金额 ${groupAmount.toStringAsFixed(0)}');
-      // 组间空行
+      lines.add('${multStr}倍×$count注  金额 ${groupAmounts[key]!.toStringAsFixed(0)}');
       lines.add('');
     }
 
-    // 总合计行
-    lines.add('总合计：提取 ${_fmtMult(totalMult)} 倍  金额 ${totalAmount.toStringAsFixed(0)} 元  共${totalCount}注');
+    lines.add('总合计：金额 ${totalAmount.toStringAsFixed(0)} 元  共${totalCount}注');
 
     return lines.join('\n');
   }

@@ -289,37 +289,47 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
 
 
   void _copyBatch(_BatchGroup batch) {
-    final groups = <double, List<String>>{};
-    final groupAmounts = <double, double>{};
-    double totalMult = 0;
+    final groups = <String, List<String>>{};
+    final groupAmounts = <String, double>{};
     double totalAmount = 0;
     int totalCount = 0;
     for (final r in batch.records) {
-      groups.putIfAbsent(r.exportMultiplier, () => []).add(r.number);
-      groupAmounts[r.exportMultiplier] = (groupAmounts[r.exportMultiplier] ?? 0) + r.amount;
-      totalMult += r.exportMultiplier;
+      final key = '${r.lotteryType}_${r.exportMultiplier}';
+      groups.putIfAbsent(key, () => []).add(r.number);
+      groupAmounts[key] = (groupAmounts[key] ?? 0) + r.amount;
       totalAmount += r.amount;
       totalCount++;
     }
 
-    final sortedMults = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+    final sortedKeys = groups.keys.toList()
+      ..sort((a, b) {
+        final typeA = int.parse(a.split('_')[0]);
+        final typeB = int.parse(b.split('_')[0]);
+        if (typeA != typeB) return typeA.compareTo(typeB);
+        final multA = double.parse(a.split('_')[1]);
+        final multB = double.parse(b.split('_')[1]);
+        return multB.compareTo(multA);
+      });
 
     final lines = <String>[];
-    for (final mult in sortedMults) {
-      final numbers = groups[mult]!;
+    for (final key in sortedKeys) {
+      final parts = key.split('_');
+      final lotteryType = int.parse(parts[0]);
+      final mult = double.parse(parts[1]);
+      final numbers = groups[key]!;
       final multStr = _fmtMult(mult);
       final count = numbers.length;
-      final groupAmount = groupAmounts[mult]!;
+      final prefix = lotteryType == 1 ? '福' : '体';
 
       for (var i = 0; i < numbers.length; i += 5) {
         final end = (i + 5).clamp(0, numbers.length);
-        lines.add(numbers.sublist(i, end).join(' '));
+        lines.add('$prefix ${numbers.sublist(i, end).join(' ')}');
       }
-      lines.add('${multStr}倍×$count注  金额 ${groupAmount.toStringAsFixed(0)}');
+      lines.add('${multStr}倍×$count注  金额 ${groupAmounts[key]!.toStringAsFixed(0)}');
       lines.add('');
     }
 
-    lines.add('总合计：提取 ${_fmtMult(totalMult)} 倍  金额 ${totalAmount.toStringAsFixed(0)} 元  共${totalCount}注');
+    lines.add('总合计：金额 ${totalAmount.toStringAsFixed(0)} 元  共${totalCount}注');
     Clipboard.setData(ClipboardData(text: lines.join('\n')));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('已复制 ${batch.records.length} 个号码'), duration: const Duration(seconds: 1)),
