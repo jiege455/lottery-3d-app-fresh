@@ -181,7 +181,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
 
   /// 计算本次提取倍数 = 剩余 - 设置留下（最小为0）
   double _calcExportMultiplier(BetRecord bet) {
-    return (bet.remainingMultiplier - _batchKeepMultiplier).clamp(0, bet.remainingMultiplier);
+    return (bet.remainingMultiplier - _batchKeepMultiplier).clamp(0.0, bet.remainingMultiplier) as double;
   }
 
   /// 格式化倍数显示：整数显示整数，小数显示1位小数（去掉末尾无意义的0）
@@ -280,7 +280,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       } else {
         // 合并记录：总剩余 - 留 = 总提取，按比例整数分配
         final totalRemaining = bet.remainingMultiplier;
-        final totalExport = (totalRemaining - _batchKeepMultiplier).clamp(0.0, totalRemaining);
+        final totalExport = ((totalRemaining - _batchKeepMultiplier).clamp(0.0, totalRemaining) as double);
         if (totalExport <= 0.001) continue;
 
         // 收集各原记录信息
@@ -526,7 +526,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         orElse: () => bet,
       );
       // 本次实际提取值不能超过当前剩余倍数
-      final actualExport = exportValue.clamp(0, currentBet.remainingMultiplier);
+      final actualExport = (exportValue.clamp(0.0, currentBet.remainingMultiplier) as double);
       if (actualExport > 0.001) {
         final newExported = currentBet.exportedMultiplier + actualExport;
         await betProvider.updateBetExportedMultiplier(bet.id!, newExported);
