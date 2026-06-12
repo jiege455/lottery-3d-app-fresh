@@ -289,7 +289,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         for (final origId in originalIds) {
           final origBet = _allBets.firstWhere((b) => b.id == origId, orElse: () => bet);
           final ideal = totalExport * origBet.remainingMultiplier / totalRemaining;
-          final floor = ideal.floorToDouble().clamp(0, origBet.remainingMultiplier);
+          final floor = (ideal.floorToDouble().clamp(0, origBet.remainingMultiplier) as double);
           exportMultipliers[origId] = floor;
           origBets.add(origBet);
           allocSum += floor;
