@@ -414,7 +414,7 @@ class _EntryPageState extends State<EntryPage> {
           ),
         ]),
         const SizedBox(height: 10),
-        Wrap(spacing: 6, runSpacing: 6, children: Provider.of<SettingsProvider>(context, listen: false).quickAmounts.map((m) => ActionChip(label: Text('${m}元'), labelStyle: const TextStyle(fontSize: 12), onPressed: () => _multiplierController.text = m)).toList()),
+        Consumer<SettingsProvider>(builder: (context, settings, child) => Wrap(spacing: 6, runSpacing: 6, children: settings.quickAmounts.map((m) => ActionChip(label: Text('${m}元'), labelStyle: const TextStyle(fontSize: 12), onPressed: () => _multiplierController.text = m)).toList()))
       ]),
     );
   }
