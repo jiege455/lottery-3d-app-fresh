@@ -264,39 +264,66 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     }
 
     // 收集勾选记录并计算每条的本提取倍数（基于"留下倍数"设置）
+    // 合并记录：总提取 = 总剩余 - 留，按比例整数化分配给各原记录
     final exportBets = <BetRecord>[];
     final exportMultipliers = <int, double>{};
-
-    // 先检查总合并剩余是否大于留下倍数（避免假不足）
-    double checkedTotal = 0;
-    for (final bet in _filteredBets) {
-      if (bet.id != null && _selectedIds.contains(bet.id)) {
-        checkedTotal += bet.remainingMultiplier;
-      }
-    }
-    if (checkedTotal <= _batchKeepMultiplier + 0.001) {
-      ToastUtil.warning(context, '勾选的记录剩余不足，无法提取（请调小留下倍数）');
-      return;
-    }
-
     for (final bet in _filteredBets) {
       if (bet.id == null) continue;
       if (!_selectedIds.contains(bet.id)) continue;
 
       final originalIds = _mergedIdMap[bet.id];
       if (originalIds == null || originalIds.length <= 1) {
-        // 单个记录：剩余 - 留
+        // 单个记录，直接使用
         exportBets.add(bet);
-        exportMultipliers[bet.id!] = _calcExportMultiplier(bet);
+        final exportMult = _calcExportMultiplier(bet);
+        exportMultipliers[bet.id!] = exportMult;
       } else {
-        // 合并记录：每条原记录各自剩余 - 留，多出部分全部提走
+        // 合并记录：总剩余 - 留 = 总提取，按比例整数分配
+        final totalRemaining = bet.remainingMultiplier;
+        final totalExport = (totalRemaining - _batchKeepMultiplier).clamp(0.0, totalRemaining);
+        if (totalExport <= 0.001) continue;
+
+        // 收集各原记录信息
+        final origBets = <BetRecord>[];
+        var allocSum = 0.0;
         for (final origId in originalIds) {
           final origBet = _allBets.firstWhere((b) => b.id == origId, orElse: () => bet);
-          exportMultipliers[origId] = (origBet.remainingMultiplier - _batchKeepMultiplier)
-              .clamp(0.0, origBet.remainingMultiplier);
+          final ideal = totalExport * origBet.remainingMultiplier / totalRemaining;
+          final floor = ideal.floorToDouble().clamp(0, origBet.remainingMultiplier);
+          exportMultipliers[origId] = floor;
+          origBets.add(origBet);
+          allocSum += floor;
+        }
+
+        // 余数补齐：按小数部分从大到小，逐个 +1
+        final leftover = (totalExport - allocSum).round();
+        if (leftover > 0) {
+          final indexed = origBets.asMap().entries.toList();
+          indexed.sort((a, b) {
+            final remA = (totalExport * a.value.remainingMultiplier / totalRemaining) % 1.0;
+            final remB = (totalExport * b.value.remainingMultiplier / totalRemaining) % 1.0;
+            return remB.compareTo(remA); // 降序
+          });
+          for (var i = 0; i < leftover && i < indexed.length; i++) {
+            final origId = indexed[i].value.id!;
+            final current = exportMultipliers[origId]!;
+            if (current < indexed[i].value.remainingMultiplier) {
+              exportMultipliers[origId] = current + 1;
+            }
+          }
+        }
+
+        for (final origBet in origBets) {
           exportBets.add(origBet);
         }
       }
+    }
+
+    // 检查是否有实际可提取的记录（提取倍数>0）
+    final hasExportable = exportMultipliers.values.any((v) => v > 0.001);
+    if (!hasExportable) {
+      ToastUtil.warning(context, '勾选的记录剩余不足，无法提取（请调小留下倍数）');
+      return;
     }
 
     // 弹出底部选项菜单
