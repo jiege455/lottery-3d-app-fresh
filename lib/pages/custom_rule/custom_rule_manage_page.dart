@@ -175,10 +175,12 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
           children: [
             Row(
               children: [
+                const Icon(Icons.auto_fix_high, size: 20, color: AppColors.primary),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    rule.name,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    '📋 ${rule.name}',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                 ),
                 Container(
@@ -189,45 +191,37 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
                   ),
                   child: Text(
                     rule.playTypeName,
-                    style: TextStyle(fontSize: 12, color: _getPlayTypeColor(rule.playType)),
+                    style: TextStyle(fontSize: 11, color: _getPlayTypeColor(rule.playType)),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.primaryLight,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                rule.regexPattern,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 13, color: AppColors.primary),
-              ),
-            ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Text(
-              '号码捕获组: ${rule.numberGroup}${rule.multiplierGroup != null ? '  |  倍数捕获组: ${rule.multiplierGroup}' : ''}',
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              rule.regexPattern,
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Row(
               children: [
                 TextButton.icon(
                   onPressed: () => _showTestDialog(rule),
-                  icon: const Icon(Icons.play_arrow, size: 18),
-                  label: const Text('测试'),
+                  icon: const Icon(Icons.play_arrow, size: 16),
+                  label: const Text('测试', style: TextStyle(fontSize: 13)),
                 ),
                 const Spacer(),
                 IconButton(
-                  icon: const Icon(Icons.edit, size: 18, color: AppColors.primary),
+                  icon: const Icon(Icons.edit, size: 16, color: AppColors.primary),
                   onPressed: () => _showEditDialog(rule: rule),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
                 ),
+                const SizedBox(width: 12),
                 IconButton(
-                  icon: const Icon(Icons.delete, size: 18, color: AppColors.danger),
+                  icon: const Icon(Icons.delete, size: 16, color: AppColors.danger),
                   onPressed: () => _confirmDelete(rule),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
                 ),
               ],
             ),
@@ -243,60 +237,125 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
   }
 
   void _showEditDialog({CustomParseRule? rule, bool prefill = false}) {
-    final isEdit = rule != null && !prefill;
-    final nameController = TextEditingController(text: rule?.name ?? '');
-    final regexController = TextEditingController(text: rule?.regexPattern ?? '');
-    final numberGroupController = TextEditingController(text: (rule?.numberGroup ?? 1).toString());
-    final multiplierGroupController = TextEditingController(text: rule?.multiplierGroup?.toString() ?? '');
-    String selectedPlayType = rule?.playType ?? 'single';
+    // 编辑已有规则 → 走简化编辑
+    if (rule != null && !prefill) {
+      _showAdvancedEditDialog(rule: rule);
+      return;
+    }
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('添加到识别规则'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('你的客户是怎样写号码和倍数的？', style: TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+              const SizedBox(height: 16),
+              ..._presets.map((preset) => _buildSimplePresetButton(ctx, preset)),
+              const SizedBox(height: 12),
+              Center(
+                child: TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _showHelpDialog(context);
+                  },
+                  icon: const Icon(Icons.help_outline, size: 16, color: AppColors.warning),
+                  label: const Text('不懂？点这儿看说明', style: TextStyle(fontSize: 12, color: AppColors.warning)),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSimplePresetButton(BuildContext dialogContext, _PresetRule preset) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      child: OutlinedButton(
+        onPressed: () async {
+          Navigator.pop(dialogContext);
+          final newRule = CustomParseRule(
+            name: preset.name,
+            regexPattern: preset.regex,
+            numberGroup: preset.numGroup,
+            multiplierGroup: preset.multGroup,
+            playType: preset.playType,
+            playTypeName: preset.playTypeName,
+          );
+          final id = await Provider.of<CustomParseRuleProvider>(context, listen: false).addRule(newRule);
+          if (id > 0 && mounted) ToastUtil.success(context, '已添加「${preset.label}」识别规则');
+        },
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          side: BorderSide(color: AppColors.border),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.auto_fix_high, size: 20, color: AppColors.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('📋 ${preset.example}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                  const SizedBox(height: 2),
+                  Text(_presetDesc(preset), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _presetDesc(_PresetRule preset) {
+    switch (preset.label) {
+      case '打X倍': return '号码×打×倍';
+      case '空格+倍数': return '号码 空格 倍数';
+      case 'x/X倍数': return '号码x倍数';
+      case '组三+倍数': return '组三+倍数';
+      case '组六+倍数': return '组六+倍数';
+      case '金额格式': return '号码×元';
+      default: return '';
+    }
+  }
+
+  void _showAdvancedEditDialog({required CustomParseRule rule}) {
+    final nameController = TextEditingController(text: rule.name);
+    final regexController = TextEditingController(text: rule.regexPattern);
+    final numberGroupController = TextEditingController(text: rule.numberGroup.toString());
+    final multiplierGroupController = TextEditingController(text: rule.multiplierGroup?.toString() ?? '');
+    String selectedPlayType = rule.playType;
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
-          title: Text(isEdit ? '编辑规则' : (prefill ? '从示例添加规则' : '添加规则')),
+          title: const Text('编辑规则'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 快速示例选择 - 卡片式
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.auto_fix_high, size: 18, color: AppColors.primary),
-                        const SizedBox(width: 6),
-                        const Text('选择你要识别的格式（点击自动填入）', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    ..._presets.map((preset) => _buildPresetCard(
-                      setState, nameController, regexController,
-                      numberGroupController, multiplierGroupController,
-                      selectedPlayType, (v) => selectedPlayType = v,
-                      preset: preset,
-                    )),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const Divider(),
-                const SizedBox(height: 12),
                 TextField(
                   controller: nameController,
-                  decoration: const InputDecoration(
-                    labelText: '规则名称',
-                    hintText: '例如：打X倍格式',
-                  ),
+                  decoration: const InputDecoration(labelText: '规则名称'),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: regexController,
-                  decoration: const InputDecoration(
-                    labelText: '正则表达式',
-                    hintText: '例如：^(\d{3})打(\d+)倍\$',
-                  ),
+                  decoration: const InputDecoration(labelText: '正则表达式', hintText: r'例如：(\d{3})打(\d+)倍'),
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -304,10 +363,7 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
                     Expanded(
                       child: TextField(
                         controller: numberGroupController,
-                        decoration: const InputDecoration(
-                          labelText: '号码捕获组',
-                          hintText: '1',
-                        ),
+                        decoration: const InputDecoration(labelText: '号码捕获组'),
                         keyboardType: TextInputType.number,
                       ),
                     ),
@@ -315,34 +371,21 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
                     Expanded(
                       child: TextField(
                         controller: multiplierGroupController,
-                        decoration: const InputDecoration(
-                          labelText: '倍数捕获组(可选)',
-                          hintText: '留空则无',
-                        ),
+                        decoration: const InputDecoration(labelText: '倍数捕获组(可选)'),
                         keyboardType: TextInputType.number,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 const Text('对应玩法:', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 200),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: PlayTypes.all.map((pt) => RadioListTile<String>(
-                        title: Text(pt.name, style: const TextStyle(fontSize: 14)),
-                        subtitle: Text(pt.ruleText, style: const TextStyle(fontSize: 11, color: AppColors.textLight)),
-                        value: pt.code,
-                        groupValue: selectedPlayType,
-                        onChanged: (v) => setState(() => selectedPlayType = v!),
-                        dense: true,
-                        activeColor: pt.color,
-                      )).toList(),
-                    ),
-                  ),
-                ),
+                ...PlayTypes.all.map((pt) => RadioListTile<String>(
+                  title: Text(pt.name),
+                  value: pt.code,
+                  groupValue: selectedPlayType,
+                  onChanged: (v) => setState(() => selectedPlayType = v!),
+                  dense: true,
+                )),
               ],
             ),
           ),
@@ -352,45 +395,27 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
               onPressed: () async {
                 final name = nameController.text.trim();
                 final regex = regexController.text.trim();
-                final numberGroup = int.tryParse(numberGroupController.text) ?? 1;
-                final multiplierGroup = multiplierGroupController.text.trim().isEmpty
-                    ? null
-                    : int.tryParse(multiplierGroupController.text);
-
                 if (name.isEmpty || regex.isEmpty) {
                   ToastUtil.warning(ctx, '请填写完整信息');
                   return;
                 }
-
-                // 验证正则是否合法
-                try {
-                  RegExp(regex);
-                } catch (e) {
+                try { RegExp(regex); } catch (_) {
                   ToastUtil.error(ctx, '正则表达式不合法');
                   return;
                 }
-
                 final config = PlayTypes.getByCode(selectedPlayType);
-                final newRule = CustomParseRule(
-                  id: rule?.id,
-                  name: name,
-                  regexPattern: regex,
-                  numberGroup: numberGroup,
-                  multiplierGroup: multiplierGroup,
+                final updated = CustomParseRule(
+                  id: rule.id, name: name, regexPattern: regex,
+                  numberGroup: int.tryParse(numberGroupController.text) ?? 1,
+                  multiplierGroup: multiplierGroupController.text.isEmpty ? null : int.tryParse(multiplierGroupController.text),
                   playType: selectedPlayType,
                   playTypeName: config?.name ?? '直选',
                 );
-
                 Navigator.pop(ctx);
-                if (isEdit) {
-                  await Provider.of<CustomParseRuleProvider>(context, listen: false).updateRule(newRule);
-                  if (mounted) ToastUtil.success(context, '规则已更新');
-                } else {
-                  final id = await Provider.of<CustomParseRuleProvider>(context, listen: false).addRule(newRule);
-                  if (id > 0 && mounted) ToastUtil.success(context, '规则已添加');
-                }
+                await Provider.of<CustomParseRuleProvider>(context, listen: false).updateRule(updated);
+                if (mounted) ToastUtil.success(context, '规则已更新');
               },
-              child: Text(isEdit ? '保存' : '添加'),
+              child: const Text('保存'),
             ),
           ],
         ),
@@ -592,75 +617,6 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
     );
   }
 
-  Widget _buildPresetCard(
-    StateSetter setState,
-    TextEditingController nameController,
-    TextEditingController regexController,
-    TextEditingController numberGroupController,
-    TextEditingController multiplierGroupController,
-    String currentPlayType,
-    void Function(String) onPlayTypeChanged, {
-    required _PresetRule preset,
-  }) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        onTap: () {
-          setState(() {
-            nameController.text = preset.name;
-            regexController.text = preset.regex;
-            numberGroupController.text = preset.numGroup.toString();
-            multiplierGroupController.text = preset.multGroup.toString();
-            onPlayTypeChanged(preset.playType);
-          });
-        },
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: AppColors.primaryLight.withAlpha(40),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withAlpha(20),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  preset.label,
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '示例：${preset.example}',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '识别为 ${preset.playTypeName}',
-                      style: const TextStyle(fontSize: 11, color: AppColors.textLight),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right, size: 18, color: AppColors.textLight),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildHelpItem({
     required String title,
     required String desc,
@@ -721,7 +677,7 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.pop(context);
                 final rule = CustomParseRule(
                   name: title,
@@ -731,7 +687,8 @@ class _CustomRuleManagePageState extends State<CustomRuleManagePage> {
                   playType: playType,
                   playTypeName: playTypeName,
                 );
-                _showEditDialog(rule: rule, prefill: true);
+                final id = await Provider.of<CustomParseRuleProvider>(context, listen: false).addRule(rule);
+                if (id > 0 && mounted) ToastUtil.success(context, '已添加「$title」识别规则');
               },
               icon: const Icon(Icons.add, size: 16),
               label: const Text('使用此示例', style: TextStyle(fontSize: 12)),
