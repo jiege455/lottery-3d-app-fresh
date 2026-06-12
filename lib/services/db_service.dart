@@ -37,7 +37,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 13, onCreate: _onCreate, onUpgrade: _onUpgrade);
+    return await openDatabase(path, version: 14, onCreate: _onCreate, onUpgrade: _onUpgrade);
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -83,7 +83,8 @@ class DatabaseHelper {
         id INTEGER PRIMARY KEY CHECK (id = 1),
         default_multiplier REAL DEFAULT 1.0,
         default_lottery_type INTEGER DEFAULT 1,
-        last_backup_time TEXT DEFAULT ''
+        last_backup_time TEXT DEFAULT '',
+        quick_amounts TEXT DEFAULT '2,5,10,0.1,0.2,0.05'
       )
     ''');
     await db.execute('''
@@ -314,6 +315,13 @@ class DatabaseHelper {
         await _createIndexIfNotExists(db, 'idx_export_history_lottery', 'export_history', 'lottery_type');
       } catch (e) {
         print('Database upgrade v13 error: $e');
+      }
+    }
+    if (oldVersion < 14) {
+      try {
+        await db.execute("ALTER TABLE settings ADD COLUMN quick_amounts TEXT DEFAULT '2,5,10,0.1,0.2,0.05'");
+      } catch (e) {
+        print('Database upgrade v14 error: $e');
       }
     }
   }
@@ -771,7 +779,7 @@ class DatabaseHelper {
       if (result.isNotEmpty) {
         return AppSettings.fromMap(result.first);
       }
-      await db.insert('settings', {'id': 1, 'default_multiplier': 1.0, 'default_lottery_type': 1, 'last_backup_time': ''}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await db.insert('settings', {'id': 1, 'default_multiplier': 1.0, 'default_lottery_type': 1, 'last_backup_time': '', 'quick_amounts': '2,5,10,0.1,0.2,0.05'}, conflictAlgorithm: ConflictAlgorithm.replace);
       return AppSettings();
     } catch (e) {
       print('getSettings error: $e');

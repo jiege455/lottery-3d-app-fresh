@@ -38,6 +38,19 @@ class SettingsProvider with ChangeNotifier {
     return _playTypeWinAmounts[playType] ?? 0.0;
   }
 
+  List<String> get quickAmounts => _settings.quickAmountList;
+
+  Future<void> updateQuickAmounts(String amounts) async {
+    try {
+      _settings.quickAmounts = amounts;
+      await _db.updateSettings(_settings);
+      notifyListeners();
+    } catch (e) {
+      print('SettingsProvider.updateQuickAmounts error: $e');
+      notifyListeners();
+    }
+  }
+
   Future<void> loadSettings() async {
     try {
       _settings = await _db.getSettings();

@@ -14,6 +14,7 @@ import '../../models/app_settings.dart';
 import '../../widgets/toast.dart';
 import 'widgets/draw_data_list.dart';
 import 'widgets/play_type_amount_settings.dart';
+import 'widgets/quick_amount_settings.dart';
 import '../custom_rule/custom_rule_manage_page.dart';
 
 class ManagePage extends StatefulWidget {
@@ -46,6 +47,7 @@ class _ManagePageState extends State<ManagePage> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(children: [
         _buildCard(Icons.rule_folder, '自定义识别规则', '添加正则规则识别特殊格式', AppColors.primary, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomRuleManagePage()))),
+        _buildCard(Icons.speed, '快捷金额设置', '录入页面每注金额的快捷按钮', AppColors.primary, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const QuickAmountSettingsPage()))),
         _buildCard(Icons.attach_money, '玩法金额设置', '自定义各玩法的投注金额', AppColors.success, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PlayTypeAmountSettingsPage()))),
         _buildCard(Icons.backup_outlined, '数据备份', '备份所有数据到文件', AppColors.primary, () => _showBackupDialog(context)),
         _buildCard(Icons.restore_outlined, '数据恢复', '从备份文件恢复数据', AppColors.warning, () => _showRestoreDialog(context)),
