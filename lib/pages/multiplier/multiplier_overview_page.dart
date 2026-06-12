@@ -264,7 +264,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     }
 
     // 收集勾选记录并计算每条的本提取倍数（基于“留下倍数”设置）
-    // 合并记录展开后，每条原记录独立计算：提取 = 各自剩余 - 留下
+    // 合并记录：总提取 = 总剩余 - 留，按比例整数化分配给各原记录
     final exportBets = <BetRecord>[];
     final exportMultipliers = <int, double>{};
     for (final bet in _filteredBets) {
@@ -278,12 +278,42 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         final exportMult = _calcExportMultiplier(bet);
         exportMultipliers[bet.id!] = exportMult;
       } else {
-        // 合并记录：每条原记录各自减留下倍数，独立计算
+        // 合并记录：总剩余 - 留 = 总提取，按比例整数分配
+        final totalRemaining = bet.remainingMultiplier;
+        final totalExport = (totalRemaining - _batchKeepMultiplier).clamp(0.0, totalRemaining);
+        if (totalExport <= 0.001) continue;
+
+        // 收集各原记录信息
+        final origBets = <BetRecord>[];
+        var allocSum = 0.0;
         for (final origId in originalIds) {
           final origBet = _allBets.firstWhere((b) => b.id == origId, orElse: () => bet);
-          final exportMult = (origBet.remainingMultiplier - _batchKeepMultiplier)
-              .clamp(0.0, origBet.remainingMultiplier) as double;
-          exportMultipliers[origId] = exportMult;
+          final ideal = totalExport * origBet.remainingMultiplier / totalRemaining;
+          final floor = ideal.floorToDouble().clamp(0, origBet.remainingMultiplier);
+          exportMultipliers[origId] = floor;
+          origBets.add(origBet);
+          allocSum += floor;
+        }
+
+        // 余数补齐：按小数部分从大到小，逐个 +1
+        final leftover = (totalExport - allocSum).round();
+        if (leftover > 0) {
+          final indexed = origBets.asMap().entries.toList();
+          indexed.sort((a, b) {
+            final remA = (totalExport * a.value.remainingMultiplier / totalRemaining) % 1.0;
+            final remB = (totalExport * b.value.remainingMultiplier / totalRemaining) % 1.0;
+            return remB.compareTo(remA); // 降序
+          });
+          for (var i = 0; i < leftover && i < indexed.length; i++) {
+            final origId = indexed[i].value.id!;
+            final current = exportMultipliers[origId]!;
+            if (current < indexed[i].value.remainingMultiplier) {
+              exportMultipliers[origId] = current + 1;
+            }
+          }
+        }
+
+        for (final origBet in origBets) {
           exportBets.add(origBet);
         }
       }
