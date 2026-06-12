@@ -87,28 +87,48 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         return;
       }
 
-      // 保存到本地文件
-      final directory = await getApplicationDocumentsDirectory();
-      final picturesDir = Directory('${directory.path}/走势图');
-      if (!await picturesDir.exists()) {
-        await picturesDir.create(recursive: true);
+      final fileName = '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}.png';
+
+      // Android 尝试写入公共 Pictures 目录（相册/文件管理器可直接看到）
+      String? savedPath;
+      if (Platform.isAndroid) {
+        try {
+          final publicDir = Directory('/storage/emulated/0/Pictures/走势图');
+          if (!await publicDir.exists()) {
+            await publicDir.create(recursive: true);
+          }
+          final file = File('${publicDir.path}/$fileName');
+          await file.writeAsBytes(imageBytes);
+          savedPath = file.path;
+        } catch (_) {
+          // 写入公共目录失败，回退到应用内部目录
+        }
       }
 
-      final fileName = '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}.png';
-      final filePath = '${picturesDir.path}/$fileName';
-      final file = File(filePath);
-      await file.writeAsBytes(imageBytes);
+      // 回退：保存到应用文档目录
+      if (savedPath == null) {
+        final directory = await getApplicationDocumentsDirectory();
+        final picturesDir = Directory('${directory.path}/走势图');
+        if (!await picturesDir.exists()) {
+          await picturesDir.create(recursive: true);
+        }
+        final file = File('${picturesDir.path}/$fileName');
+        await file.writeAsBytes(imageBytes);
+        savedPath = file.path;
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('已保存，可通过分享保存到相册'),
+            content: Text(savedPath!.contains('Pictures')
+                ? '已保存到相册 Pictures/走势图'
+                : '已保存到 走势图/$fileName'),
             duration: const Duration(seconds: 3),
             action: SnackBarAction(
               label: '分享',
               onPressed: () {
                 Share.shareXFiles(
-                  [XFile(filePath)],
+                  [XFile(savedPath!)],
                   text: '$_lotteryName 走势图（最近$_periodCount期）',
                 );
               },
