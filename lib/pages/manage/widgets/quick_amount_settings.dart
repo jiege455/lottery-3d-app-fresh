@@ -93,8 +93,11 @@ class _QuickAmountSettingsPageState extends State<QuickAmountSettingsPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('快捷金额设置'),
+        backgroundColor: Colors.white,
+        foregroundColor: Colors.black87,
+        elevation: 1,
         actions: [
-          TextButton(onPressed: _save, child: const Text('保存', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+          TextButton(onPressed: _save, child: const Text('保存', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600))),
         ],
       ),
       body: Column(
