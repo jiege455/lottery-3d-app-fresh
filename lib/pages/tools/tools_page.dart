@@ -8,6 +8,7 @@ import '../../widgets/toast.dart';
 import 'ocr_preview_page.dart';
 import 'trend_chart_page.dart';
 import 'number_filter_page.dart';
+import 'number_recommend_page.dart';
 
 class ToolsPage extends StatelessWidget {
   const ToolsPage({super.key});
@@ -123,6 +124,15 @@ class ToolsPage extends StatelessWidget {
               subtitle: '从相册选择图片，自动识别其中的数字',
               color: AppColors.primary,
               onTap: () => _showImageSourceDialog(context),
+            ),
+            const SizedBox(height: 12),
+            _buildToolCard(
+              context,
+              icon: Icons.auto_awesome,
+              title: '号码推荐',
+              subtitle: '随机生成福彩/排三推荐号码，支持自定义付款信息',
+              color: AppColors.purple,
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NumberRecommendPage())),
             ),
             const SizedBox(height: 12),
             _buildToolCard(
