@@ -29,8 +29,9 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
   String _pai18Zhu = '';
 
   String _issue = '6.22';
-  String _paymentInfo = '#付款:海棠花未眠(经营_YUMI27)/山茶花间醉收款/001';
+  String _paymentInfo = '';
   String _customPaymentInfo = '';
+  bool _showPaymentInfo = false;
   bool _generated = false;
   bool _loading = true;
 
@@ -44,8 +45,9 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
     try {
       final prefs = await SharedPreferences.getInstance();
       _paymentInfo =
-          prefs.getString('recommend_payment_info') ?? '#付款:海棠花未眠(经营_YUMI27)/山茶花间醉收款/001';
+          prefs.getString('recommend_payment_info') ?? '';
       _customPaymentInfo = prefs.getString('recommend_custom_payment') ?? '';
+      _showPaymentInfo = prefs.getBool('recommend_show_payment') ?? false;
 
       final draws = await DatabaseHelper.instance.getAllDraws(limit: 1);
       if (draws.isNotEmpty) {
@@ -101,8 +103,17 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
   }
 
   String _buildFullText() {
-    final customPart = _customPaymentInfo.isNotEmpty ? '\n$_customPaymentInfo' : '';
-    return '\u798f\u301021:15\u5206 \u51c6\u65f6\u5c01\u76d8\u3011\n\u7b2c${_issue}\u671f\u5185\u90e8\u63a8\u8350VIP \u7801\n\u4e09\u80c6\uff1a${_fuSanDan}\n\u53cc\u98de\uff1a${_fuShuangFei}\n\uff085\u7801\uff09\uff1a${_fu5Ma}\n\uff086\u7801\uff09\uff1a${_fu6Ma}\n\uff087\u7801\uff09\uff1a${_fu7Ma}\n18\u6ce8\u76f4\u7ec4:\n${_fu18Zhu}\n\u5f69\u754c\u65e0\u795e\uff0c\u5bf9\u9519\u52ff\u602a[\u73ab\u7470]\n\u22ef\u2661\u22ef\u22ef\u22ef\u2661\u22ef\u22ef\u22ef\u2661\u22ef\n\u22ef\u2661\u22ef\u22ef\u22ef\u2661\u22ef\u22ef\u22ef\u2661\u22ef\n\u6392\u301021:25\u5206 \u51c6\u65f6\u5c01\u76d8\u3011\n\u7b2c${_issue}\u671f\u5185\u90e8\u63a8\u8350VIP \u7801\n\u4e09\u80c6\uff1a${_paiSanDan}\n\u53cc\u98de\uff1a${_paiShuangFei}\n\uff085\u7801\uff09\uff1a${_pai5Ma}\n\uff086\u7801\uff09\uff1a${_pai6Ma}\n\uff087\u7801\uff09\uff1a${_pai7Ma}\n18\u6ce8\u76f4\u7ec4:\n${_pai18Zhu}\n\u2705\u4e0b\u5355\u8bf7\u6ce8\u660e-\u798f\u6216\u4f53-\u76f4\u9009\u7ec4\u9009-\u7ec4\u4e09\u7ec4\u516d-\u51e0\u500d-\u5171\u8ba1\u91d1\u989d-\u611f\u8c22\u914d\u5408\U0001f3af\n\n\u2757\u4e0d\u5907\u6ce8\u7ec4\u516d\u7ec4\u4e09-\u6309\u7ec4\u516d\u2757\n\u2757\u4e0d\u5907\u6ce8\u76f4\u9009\u7ec4\u9009-\u6309\u7ec4\u9009\u2757\n\n${_paymentInfo}${customPart}\n\n[\u73ab\u7470]\U0001f446\u70b9\u51fb\u4e0a\u9762 \u5b57\u4f53 \u652f\u4ed8\U0001f446[\u73ab\u7470]';
+    final hasPayment = _showPaymentInfo && _paymentInfo.isNotEmpty;
+    String paymentSection = '';
+    if (hasPayment) {
+      paymentSection = '\n$_paymentInfo';
+      if (_customPaymentInfo.isNotEmpty) {
+        paymentSection += '\n$_customPaymentInfo';
+      }
+      paymentSection += '\n';
+    }
+
+    return '\u798f\u301021:15\u5206 \u51c6\u65f6\u5c01\u76d8\u3011\n\u7b2c${_issue}\u671f\u5185\u90e8\u63a8\u8350VIP \u7801\n\u4e09\u80c6\uff1a${_fuSanDan}\n\u53cc\u98de\uff1a${_fuShuangFei}\n\uff085\u7801\uff09\uff1a${_fu5Ma}\n\uff086\u7801\uff09\uff1a${_fu6Ma}\n\uff087\u7801\uff09\uff1a${_fu7Ma}\n18\u6ce8\u76f4\u7ec4:\n${_fu18Zhu}\n\u5f69\u754c\u65e0\u795e\uff0c\u5bf9\u9519\u52ff\u602a[\u73ab\u7470]\n\u22ef\u2661\u22ef\u22ef\u22ef\u2661\u22ef\u22ef\u22ef\u2661\u22ef\n\u22ef\u2661\u22ef\u22ef\u22ef\u2661\u22ef\u22ef\u22ef\u2661\u22ef\n\u6392\u301021:25\u5206 \u51c6\u65f6\u5c01\u76d8\u3011\n\u7b2c${_issue}\u671f\u5185\u90e8\u63a8\u8350VIP \u7801\n\u4e09\u80c6\uff1a${_paiSanDan}\n\u53cc\u98de\uff1a${_paiShuangFei}\n\uff085\u7801\uff09\uff1a${_pai5Ma}\n\uff086\u7801\uff09\uff1a${_pai6Ma}\n\uff087\u7801\uff09\uff1a${_pai7Ma}\n18\u6ce8\u76f4\u7ec4:\n${_pai18Zhu}\n\n\u2705\u4e0b\u5355\u8bf7\u6ce8\u660e-\u798f\u6216\u4f53-\u76f4\u9009\u7ec4\u9009-\u7ec4\u4e09\u7ec4\u516d-\u51e0\u500d-\u5171\u8ba1\u91d1\u989d-\u611f\u8c22\u914d\u5408\n\n\u2757\u4e0d\u5907\u6ce8\u7ec4\u516d\u7ec4\u4e09-\u6309\u7ec4\u516d\u2757\n\u2757\u4e0d\u5907\u6ce8\u76f4\u9009\u7ec4\u9009-\u6309\u7ec4\u9009\u2757${paymentSection}\n[\u73ab\u7470] \u70b9\u51fb\u4e0a\u9762 \u5b57\u4f53 \u652f\u4ed8 [\u73ab\u7470]';
   }
 
   Future<void> _copyToClipboard() async {
@@ -115,47 +126,59 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
   Future<void> _editPaymentInfo() async {
     final mainController = TextEditingController(text: _paymentInfo);
     final customController = TextEditingController(text: _customPaymentInfo);
+    bool showPayment = _showPaymentInfo;
 
-    final result = await showDialog<Map<String, String>>(
+    final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('\u7f16\u8f91\u4ed8\u6b3e\u4fe1\u606f'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: mainController,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: '\u4ed8\u6b3e\u4fe1\u606f\uff08\u56fa\u5b9a\u884c\uff09',
-                  hintText: '#\u4ed8\u6b3e:XXX/YYY',
-                  border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('\u7f16\u8f91\u4ed8\u6b3e\u4fe1\u606f'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  title: const Text('\u663e\u793a\u4ed8\u6b3e\u4fe1\u606f'),
+                  subtitle: const Text('\u5f00\u542f\u540e\u6a21\u677f\u4e2d\u5c06\u663e\u793a\u4ed8\u6b3e\u4fe1\u606f'),
+                  value: showPayment,
+                  onChanged: (v) => setDialogState(() => showPayment = v),
+                  contentPadding: EdgeInsets.zero,
                 ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: customController,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: '\u81ea\u5b9a\u4e49\u4ed8\u6b3e\u4fe1\u606f\uff08\u989d\u5916\u884c\uff09',
-                  hintText: '\u53ef\u7559\u7a7a',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: mainController,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: '\u4ed8\u6b3e\u4fe1\u606f\uff08\u56fa\u5b9a\u884c\uff09',
+                    hintText: '#\u4ed8\u6b3e:XXX/YYY',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 16),
+                TextField(
+                  controller: customController,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: '\u81ea\u5b9a\u4e49\u4ed8\u6b3e\u4fe1\u606f\uff08\u989d\u5916\u884c\uff09',
+                    hintText: '\u53ef\u7559\u7a7a',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('\u53d6\u6d88')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, {
+                'main': mainController.text,
+                'custom': customController.text,
+                'show': showPayment,
+              }),
+              child: const Text('\u4fdd\u5b58'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('\u53d6\u6d88')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, {
-              'main': mainController.text,
-              'custom': customController.text,
-            }),
-            child: const Text('\u4fdd\u5b58'),
-          ),
-        ],
       ),
     );
 
@@ -163,10 +186,12 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
       setState(() {
         _paymentInfo = result['main'] ?? _paymentInfo;
         _customPaymentInfo = result['custom'] ?? _customPaymentInfo;
+        _showPaymentInfo = result['show'] ?? _showPaymentInfo;
       });
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('recommend_payment_info', _paymentInfo);
       await prefs.setString('recommend_custom_payment', _customPaymentInfo);
+      await prefs.setBool('recommend_show_payment', _showPaymentInfo);
       if (mounted) {
         ToastUtil.success(context, '\u4ed8\u6b3e\u4fe1\u606f\u5df2\u4fdd\u5b58');
       }
