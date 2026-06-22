@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_theme.dart';
-import '../../services/db_service.dart';
 import '../../widgets/toast.dart';
 
 class NumberRecommendPage extends StatefulWidget {
@@ -28,7 +27,7 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
   String _pai7Ma = '';
   String _pai18Zhu = '';
 
-  String _issue = '6.22';
+  String _issue = '';
   String _paymentInfo = '';
   String _customPaymentInfo = '';
   bool _showPaymentInfo = false;
@@ -48,11 +47,6 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
           prefs.getString('recommend_payment_info') ?? '';
       _customPaymentInfo = prefs.getString('recommend_custom_payment') ?? '';
       _showPaymentInfo = prefs.getBool('recommend_show_payment') ?? false;
-
-      final draws = await DatabaseHelper.instance.getAllDraws(limit: 1);
-      if (draws.isNotEmpty) {
-        _issue = draws.first.issue;
-      }
     } catch (e) {
       debugPrint('NumberRecommendPage._loadData error: $e');
     }
@@ -61,6 +55,11 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
       _generate();
       setState(() => _loading = false);
     }
+  }
+
+  String _getIssue() {
+    final now = DateTime.now();
+    return '${now.month}.${now.day.toString().padLeft(2, '0')}';
   }
 
   void _generate() {
@@ -77,6 +76,8 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
     }
 
     setState(() {
+      _issue = _getIssue();
+
       _fuSanDan = randomDigits(3).join('\u3001');
       _paiSanDan = randomDigits(3).join('\u3001');
 
