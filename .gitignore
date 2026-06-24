@@ -68,3 +68,18 @@ lib/generated_plugin_registrant.dart
 
 # Git backup directories (old history)
 .git_backup_*/
+
+# Android signing files (do not commit)
+android/key.properties
+android/app/release.keystore.p12
+android/app/*.jks
+android/app/*.keystore
+android/*.pem
+android/*.p12
+android/keystore_base64.txt
+android/secrets_*.json
+android/pubkey*.txt
+android/generate_keystore.py
+android/set_secrets.py
+android/step1_prepare.py
+android/step2_encrypt.py

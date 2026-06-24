@@ -51,6 +51,29 @@ jobs:
           sed -i "s/YOUR_ACCESS_KEY_SECRET/$OCR_ACCESS_KEY_SECRET/g" lib/services/ocr_service.dart
           echo "OCR secrets injected successfully"
 
+      - name: Restore release keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "No keystore secret found, using debug signing"
+          else
+            echo "Restoring release keystore from secrets..."
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore.p12
+            cat > android/key.properties <<EOF
+          storeFile=release.keystore.p12
+          storePassword=$RELEASE_KEYSTORE_PASSWORD
+          keyAlias=$RELEASE_KEY_ALIAS
+          keyPassword=$RELEASE_KEY_PASSWORD
+          EOF
+            echo "Keystore restored successfully"
+            ls -la android/app/release.keystore.p12
+            cat android/key.properties | sed 's/Password=.*/Password=***/'
+          fi
+
       - name: Get dependencies
         run: |
           rm -f pubspec.lock
