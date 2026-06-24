@@ -206,19 +206,17 @@ class CheckService {
         if (isWin) winType = '豹子组选';
         break;
       case var pt when pt.startsWith('zq6_'):
-        if (DrawRecord.getFormType(nums) == '组六') {
-          final betDigits = bet.number.split('').toSet();
-          final drawDigits = nums.split('').toSet();
-          isWin = drawDigits.every((d) => betDigits.contains(d));
-          if (isWin) winType = '转圈组六';
+        // 展开后为直选号码，精确匹配3位
+        if (DrawRecord.getFormType(nums) == '组六' && bet.number == nums) {
+          isWin = true;
+          winType = '转圈组六';
         }
         break;
       case var pt when pt.startsWith('zq3_'):
-        if (DrawRecord.getFormType(nums) == '组三') {
-          final betDigits = bet.number.split('').toSet();
-          final drawDigits = nums.split('').toSet();
-          isWin = drawDigits.every((d) => betDigits.contains(d));
-          if (isWin) winType = '转圈组三';
+        // 展开后为直选号码，精确匹配3位
+        if (DrawRecord.getFormType(nums) == '组三' && bet.number == nums) {
+          isWin = true;
+          winType = '转圈组三';
         }
         break;
       case var pt when pt.startsWith('zbl_g6_'):

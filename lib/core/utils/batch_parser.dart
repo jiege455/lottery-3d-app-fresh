@@ -78,9 +78,9 @@ class BatchParser {
 
   static final RegExp _shuangFeiRegex = RegExp(r'^双飞\s*(\d{2})\s*([*×xX]?\d*\.?\d*)\s*(米|元)?$');
 
-  static final RegExp _zhuanQuanRegex = RegExp(r'^(\d{2,9})\s*转圈组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(米|元)?$');
+  static final RegExp _zhuanQuanRegex = RegExp(r'^(\d{2,9})\s*转圈组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(倍|米|元)?$');
 
-  static final RegExp _zhanBianRegex = RegExp(r'^(\d{1,7})\s*沾边组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(米|元)?$');
+  static final RegExp _zhanBianRegex = RegExp(r'^(\d{1,7})\s*沾边组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(倍|米|元)?$');
 
   // 多码粘连后缀格式: 450382-049862各组六40 组三 10元
   static final RegExp _nCodeStickyRegex = RegExp(r'^(\d{4,9}|全包|0123456789)(?:\s*-\s*(\d{4,9}|全包|0123456789))?\s*各?组([六三63])\s*(\d+(?:\.\d+)?)\s*(?:元|块|米)?\s*(?:组([六三63])\s*(\d+(?:\.\d+)?)\s*(?:元|块|米)?)?$');
@@ -634,6 +634,8 @@ class BatchParser {
     if (parsed == null) return 1.0;
     final hasExplicitMult = multStr.startsWith(RegExp(r'[*×xX]'));
     if (hasExplicitMult) return parsed;
+    // "倍"后缀表示直接倍数，不除以baseAmount
+    if (moneySuffix == '倍') return parsed;
     if (moneySuffix != null) return parsed / baseAmount;
     if (parsed >= baseAmount) return parsed / baseAmount;
     return parsed;
@@ -680,14 +682,16 @@ class BatchParser {
       final mult = _calcMoneyMultiplier(multStr, moneySuffix, config.baseAmount);
 
       hasZq = true;
-      results.add(ParsedItem(
+      // 展开转圈号码为多条直选记录
+      final baseItem = ParsedItem(
         number: digits.join(),
         playType: config.code,
         playTypeName: config.name,
         multiplier: mult,
         color: config.color,
         baseAmount: config.baseAmount,
-      ));
+      );
+      results.addAll(expandZqItem(baseItem));
     }
 
     if (!hasZq) return null;
@@ -1005,19 +1009,114 @@ class BatchParser {
     final config = PlayTypes.getByCode(playTypeCode);
     if (config == null) return [];
 
-    return [ParsedItem(
+    final baseItem = ParsedItem(
       number: digitsOnly,
       playType: config.code,
       playTypeName: config.name,
       multiplier: mult ?? defaultMultiplier,
       color: config.color,
       baseAmount: config.baseAmount,
-    )];
+    );
+    // 展开转圈号码为多条直选记录
+    return expandZqItem(baseItem);
   }
 
   static bool _isZqPlayType(String? code) {
     if (code == null) return false;
     return code.startsWith('zq6_') || code.startsWith('zq3_');
+  }
+
+  /// 生成列表的全排列（用于组六展开）
+  static List<String> _permute(List<String> digits) {
+    if (digits.length <= 1) return [digits.join()];
+    final result = <String>[];
+    for (var i = 0; i < digits.length; i++) {
+      final rest = [...digits.sublist(0, i), ...digits.sublist(i + 1)];
+      for (final perm in _permute(rest)) {
+        result.add(digits[i] + perm);
+      }
+    }
+    return result;
+  }
+
+  /// 从N个数字中选K个的组合
+  static List<List<String>> _combinations(List<String> digits, int k) {
+    if (k == 0) return [[]];
+    if (digits.length < k) return [];
+    final result = <List<String>>[];
+    for (var i = 0; i <= digits.length - k; i++) {
+      final rest = digits.sublist(i + 1);
+      for (final combo in _combinations(rest, k - 1)) {
+        result.add([digits[i], ...combo]);
+      }
+    }
+    return result;
+  }
+
+  /// 展开转圈组六：输入数字集合，生成所有3位全排列直选号码
+  /// zq6_3(3码→6注) zq6_4(4码→24注) ... zq6_all(全包→720注)
+  static List<String> expandZq6(List<String> digits) {
+    final result = <String>[];
+    // 全包：0-9所有3位组合的全排列
+    if (digits.length >= 10) {
+      for (final combo in _combinations(['0','1','2','3','4','5','6','7','8','9'], 3)) {
+        result.addAll(_permute(combo));
+      }
+    } else {
+      // 非全包：从输入数字中选3个的全排列
+      for (final combo in _combinations(digits, 3)) {
+        result.addAll(_permute(combo));
+      }
+    }
+    return result;
+  }
+
+  /// 展开转圈组三：输入数字集合，生成所有组三直选号码
+  /// 选2个数字(a,b)，对子a单b(3排列) + 对子b单a(3排列) = 6注/组
+  /// zq3_2(2码→6注) zq3_3(3码→18注) ... zq3_all(全包→270注)
+  static List<String> expandZq3(List<String> digits) {
+    final result = <String>[];
+    // 全包：0-9所有2位组合
+    final pool = digits.length >= 10
+        ? ['0','1','2','3','4','5','6','7','8','9']
+        : digits;
+    for (final combo in _combinations(pool, 2)) {
+      final a = combo[0];
+      final b = combo[1];
+      // 对子a，单b: aab, aba, baa
+      result.addAll(['$a$a$b', '$a$b$a', '$b$a$a']);
+      // 对子b，单a: bba, bab, abb
+      result.addAll(['$b$b$a', '$b$a$b', '$a$b$b']);
+    }
+    return result;
+  }
+
+  /// 将转圈ParsedItem展开为多条直选ParsedItem
+  /// 每注baseAmount=2元（基础三码直选标准金额）
+  static List<ParsedItem> expandZqItem(ParsedItem item) {
+    final code = item.playType;
+    final isZq6 = code.startsWith('zq6_');
+    final isAll = code.endsWith('_all');
+
+    List<String> digits;
+    if (isAll) {
+      digits = ['0','1','2','3','4','5','6','7','8','9'];
+    } else {
+      digits = item.number.split('').toSet().toList()..sort();
+    }
+
+    final expandedNumbers = isZq6 ? expandZq6(digits) : expandZq3(digits);
+
+    return expandedNumbers.map((num) => ParsedItem(
+      number: num,
+      playType: item.playType,
+      playTypeName: item.playTypeName,
+      multiplier: item.multiplier,
+      color: item.color,
+      baseAmount: 2.0, // 展开后每注2元
+      isMultiplierCustomized: item.isMultiplierCustomized,
+      lotteryType: item.lotteryType,
+    )).toList();
   }
 
   static List<ParsedItem> parse(String input, {String? forcePlayType, double defaultMultiplier = 1.0, List<CustomParseRule> customRules = const []}) {
@@ -1095,14 +1194,20 @@ class BatchParser {
 
             final config = PlayTypes.getByCode(rule.playType);
             if (config != null) {
-              results.add(ParsedItem(
+              final baseItem = ParsedItem(
                 number: numbers,
                 playType: rule.playType,
                 playTypeName: rule.playTypeName,
                 multiplier: multiplier,
                 color: config.color,
                 baseAmount: config.baseAmount,
-              ));
+              );
+              // 转圈玩法需要展开
+              if (_isZqPlayType(rule.playType)) {
+                results.addAll(expandZqItem(baseItem));
+              } else {
+                results.add(baseItem);
+              }
               matched = true;
               hasMatched = true;
               break;
