@@ -48,6 +48,10 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   double _batchKeepMultiplier = 0;
   // 当前彩种筛选：0=全部, 1=福彩3D, 2=排列三
   int _lotteryTypeFilter = 0;
+  // 已选胆码集合（0-9，最多3个），OR关系过滤
+  final Set<int> _selectedDanCodes = {};
+  // 形态筛选：'all'=不限, 'group3'=组三, 'group6'=组六
+  String _formFilter = 'all';
 
   @override
   void initState() {
@@ -71,6 +75,49 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     super.dispose();
   }
 
+  /// 判断号码是否为3位纯数字（如"024"、"246"）
+  /// 非三码号码（如独胆"5"、定位"百位,5"、"1:234"）返回false
+  bool _isThreeDigitNumber(String number) {
+    if (number.length != 3) return false;
+    return number.codeUnits.every((c) => c >= 48 && c <= 57); // '0'-'9'
+  }
+
+  /// 胆码过滤（OR关系）：号码含任一已选胆码即通过
+  /// - 胆码为空 → 不过滤（返回true）
+  /// - 非三码号码 → 不参与过滤（返回true，原样保留）
+  bool _matchDanCodes(String number) {
+    if (_selectedDanCodes.isEmpty) return true;
+    if (!_isThreeDigitNumber(number)) return true;
+    // 号码任一字符 ∈ 已选胆码 → 通过
+    for (final ch in number.codeUnits) {
+      final digit = ch - 48; // '0'→0, '9'→9
+      if (_selectedDanCodes.contains(digit)) return true;
+    }
+    return false;
+  }
+
+  /// 形态过滤：组三/组六
+  /// - 'all' → 不过滤（返回true）
+  /// - 非三码号码 → 不参与过滤（返回true，原样保留）
+  /// - 豹子（三同号）→ 排除（返回false）
+  /// - group3：恰好两位相同
+  /// - group6：三位互不相同
+  bool _matchForm(String number) {
+    if (_formFilter == 'all') return true;
+    if (!_isThreeDigitNumber(number)) return true;
+    final d0 = number.codeUnitAt(0) - 48;
+    final d1 = number.codeUnitAt(1) - 48;
+    final d2 = number.codeUnitAt(2) - 48;
+    // 豹子（三同号）排除
+    if (d0 == d1 && d1 == d2) return false;
+    if (_formFilter == 'group6') {
+      // 组六：三位互不相同
+      return d0 != d1 && d1 != d2 && d0 != d2;
+    }
+    // group3：恰好两位相同（已排除豹子，故两位相同即组三）
+    return d0 == d1 || d1 == d2 || d0 == d2;
+  }
+
   /// 从Provider加载所有投注记录，并应用默认筛选和排序
   void _loadData() {
     final provider = Provider.of<BetProvider>(context, listen: false);
@@ -88,6 +135,16 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     // 应用彩种筛选
     if (_lotteryTypeFilter > 0) {
       list = list.where((b) => b.lotteryType == _lotteryTypeFilter).toList();
+    }
+
+    // 应用胆码过滤（OR关系，仅作用于3位纯数字号码）
+    if (_selectedDanCodes.isNotEmpty) {
+      list = list.where((b) => _matchDanCodes(b.number)).toList();
+    }
+
+    // 应用形态过滤（组三/组六，仅作用于3位纯数字号码，排除豹子）
+    if (_formFilter != 'all') {
+      list = list.where((b) => _matchForm(b.number)).toList();
     }
 
     // 应用号码搜索筛选
@@ -172,7 +229,11 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     _minCtrl.clear();
     _maxCtrl.clear();
     _searchCtrl.clear();
-    setState(() => _lotteryTypeFilter = 0);
+    _selectedDanCodes.clear();
+    setState(() {
+      _lotteryTypeFilter = 0;
+      _formFilter = 'all';
+    });
     _applyFilterAndSort();
   }
 
@@ -664,6 +725,15 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                     _buildLotteryChip('排列三', 2),
                   ],
                 ),
+                // 胆码+形态筛选（仅在福彩3D或排列三分类下显示）
+                if (_lotteryTypeFilter == 1 || _lotteryTypeFilter == 2) ...[
+                  const SizedBox(height: 10),
+                  // 胆码选择行
+                  _buildDanCodeRow(),
+                  const SizedBox(height: 8),
+                  // 形态单选行
+                  _buildFormFilterRow(),
+                ],
                 const SizedBox(height: 10),
                 // 号码搜索框
                 TextField(
@@ -931,7 +1001,14 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return ActionChip(
       label: Text(label, style: TextStyle(fontSize: 12, color: isSelected ? Colors.white : AppColors.textPrimary)),
       onPressed: () {
-        setState(() => _lotteryTypeFilter = type);
+        setState(() {
+          _lotteryTypeFilter = type;
+          // 切换到"全部"(0)时自动重置胆码和形态
+          if (type == 0) {
+            _selectedDanCodes.clear();
+            _formFilter = 'all';
+          }
+        });
         _applyFilterAndSort();
       },
       backgroundColor: isSelected ? AppColors.primary : AppColors.primary.withAlpha(20),
@@ -946,6 +1023,124 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       onPressed: onTap,
       backgroundColor: AppColors.primary.withAlpha(20),
       side: BorderSide.none,
+    );
+  }
+
+  /// 构建胆码选择行（0-9多选，最多3个，OR关系过滤）
+  Widget _buildDanCodeRow() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text('胆码:', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            const SizedBox(width: 6),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (int i = 0; i <= 9; i++) ...[
+                      _buildDanChip(i),
+                      if (i < 9) const SizedBox(width: 4),
+                    ],
+                    const SizedBox(width: 8),
+                    if (_selectedDanCodes.isNotEmpty)
+                      ActionChip(
+                        label: const Text('清除', style: TextStyle(fontSize: 11)),
+                        onPressed: () {
+                          setState(_selectedDanCodes.clear);
+                          _applyFilterAndSort();
+                        },
+                        backgroundColor: Colors.grey.withAlpha(40),
+                        side: BorderSide.none,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_selectedDanCodes.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              '已选: ${_selectedDanCodes.toList()..sort()} (${_selectedDanCodes.length}/3，含任一即筛选)',
+              style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 构建单个胆码Chip
+  Widget _buildDanChip(int digit) {
+    final isSelected = _selectedDanCodes.contains(digit);
+    return ActionChip(
+      label: Text(
+        '$digit',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: isSelected ? Colors.white : AppColors.textPrimary,
+        ),
+      ),
+      onPressed: () {
+        if (isSelected) {
+          // 取消选择
+          setState(() => _selectedDanCodes.remove(digit));
+          _applyFilterAndSort();
+        } else {
+          // 添加选择，最多3个
+          if (_selectedDanCodes.length >= 3) {
+            ToastUtil.warning(context, '最多选择3个胆码');
+            return;
+          }
+          setState(() => _selectedDanCodes.add(digit));
+          _applyFilterAndSort();
+        }
+      },
+      backgroundColor: isSelected ? AppColors.primary : AppColors.primary.withAlpha(20),
+      side: BorderSide.none,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+    );
+  }
+
+  /// 构建形态单选行（不限/组三/组六，排除豹子）
+  Widget _buildFormFilterRow() {
+    return Row(
+      children: [
+        const Text('形态:', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        const SizedBox(width: 6),
+        _buildFormChip('不限', 'all'),
+        const SizedBox(width: 6),
+        _buildFormChip('组三', 'group3'),
+        const SizedBox(width: 6),
+        _buildFormChip('组六', 'group6'),
+      ],
+    );
+  }
+
+  /// 构建单个形态Chip
+  Widget _buildFormChip(String label, String value) {
+    final isSelected = _formFilter == value;
+    return ActionChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          color: isSelected ? Colors.white : AppColors.textPrimary,
+        ),
+      ),
+      onPressed: () {
+        setState(() => _formFilter = value);
+        _applyFilterAndSort();
+      },
+      backgroundColor: isSelected ? AppColors.primary : AppColors.primary.withAlpha(20),
+      side: BorderSide.none,
+      visualDensity: VisualDensity.compact,
     );
   }
 }
