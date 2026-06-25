@@ -16,6 +16,7 @@ class SettingsProvider with ChangeNotifier {
   double get defaultMultiplier => _settings.defaultMultiplier;
   int get defaultLotteryType => _settings.defaultLotteryType;
   bool get isLoaded => _isLoaded;
+  bool get autoConvertToSingle => _settings.autoConvertToSingle;
   Map<String, double> get playTypeAmounts => _playTypeAmounts;
   Map<String, double> get playTypeWinAmounts => _playTypeWinAmounts;
 
@@ -95,6 +96,17 @@ class SettingsProvider with ChangeNotifier {
       notifyListeners();
     } catch (e) {
       print('SettingsProvider.updateBackupTime error: $e');
+      notifyListeners();
+    }
+  }
+
+  Future<void> updateAutoConvertToSingle(bool value) async {
+    try {
+      _settings.autoConvertToSingle = value;
+      await _db.updateSettings(_settings);
+      notifyListeners();
+    } catch (e) {
+      print('SettingsProvider.updateAutoConvertToSingle error: $e');
       notifyListeners();
     }
   }

@@ -37,7 +37,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 14, onCreate: _onCreate, onUpgrade: _onUpgrade);
+    return await openDatabase(path, version: 15, onCreate: _onCreate, onUpgrade: _onUpgrade);
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -84,7 +84,8 @@ class DatabaseHelper {
         default_multiplier REAL DEFAULT 1.0,
         default_lottery_type INTEGER DEFAULT 1,
         last_backup_time TEXT DEFAULT '',
-        quick_amounts TEXT DEFAULT '2,5,10,0.1,0.2,0.05'
+        quick_amounts TEXT DEFAULT '2,5,10,0.1,0.2,0.05',
+        auto_convert_to_single INTEGER DEFAULT 0
       )
     ''');
     await db.execute('''
@@ -322,6 +323,13 @@ class DatabaseHelper {
         await db.execute("ALTER TABLE settings ADD COLUMN quick_amounts TEXT DEFAULT '2,5,10,0.1,0.2,0.05'");
       } catch (e) {
         print('Database upgrade v14 error: $e');
+      }
+    }
+    if (oldVersion < 15) {
+      try {
+        await db.execute("ALTER TABLE settings ADD COLUMN auto_convert_to_single INTEGER DEFAULT 0");
+      } catch (e) {
+        print('Database upgrade v15 error: $e');
       }
     }
   }

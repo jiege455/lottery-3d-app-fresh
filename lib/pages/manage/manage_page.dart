@@ -49,6 +49,7 @@ class _ManagePageState extends State<ManagePage> {
         _buildCard(Icons.rule_folder, '自定义识别规则', '添加正则规则识别特殊格式', AppColors.primary, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomRuleManagePage()))),
         _buildCard(Icons.speed, '快捷金额设置', '录入页面每注金额的快捷按钮', AppColors.primary, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const QuickAmountSettingsPage()))),
         _buildCard(Icons.attach_money, '玩法金额设置', '自定义各玩法的投注金额', AppColors.success, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PlayTypeAmountSettingsPage()))),
+        _buildAutoConvertCard(context),
         _buildCard(Icons.backup_outlined, '数据备份', '备份所有数据到文件', AppColors.primary, () => _showBackupDialog(context)),
         _buildCard(Icons.restore_outlined, '数据恢复', '从备份文件恢复数据', AppColors.warning, () => _showRestoreDialog(context)),
         _buildCard(Icons.cleaning_services_outlined, '清空数据', '删除所有投注和开奖记录', AppColors.danger, () => _showClearConfirm(context)),
@@ -64,6 +65,29 @@ class _ManagePageState extends State<ManagePage> {
       trailing: const Icon(Icons.chevron_right),
       onTap: onTap,
     ));
+  }
+
+  Widget _buildAutoConvertCard(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
+    final isEnabled = settings.autoConvertToSingle;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: SwitchListTile(
+        secondary: CircleAvatar(
+          backgroundColor: AppColors.warning.withAlpha(26),
+          child: const Icon(Icons.transform, color: AppColors.warning),
+        ),
+        title: const Text('自动转直选', style: TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(
+          isEnabled ? '录入时自动展开为直选排列，金额均分' : '关闭，保留原始玩法格式',
+          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
+        value: isEnabled,
+        onChanged: (value) {
+          settings.updateAutoConvertToSingle(value);
+        },
+      ),
+    );
   }
 
   void _showBackupDialog(BuildContext context) {

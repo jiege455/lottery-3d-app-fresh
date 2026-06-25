@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'dart:async';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/batch_parser.dart';
+import '../../core/utils/play_type_expander.dart';
 import '../../models/bet_record.dart';
 import '../../providers/bet_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -87,6 +88,11 @@ class _EntryPageState extends State<EntryPage> {
           } else if (!item.isMultiplierCustomized) {
             item.isMultiplierCustomized = true;
           }
+        }
+        // 自动转直选（在金额计算完成后）
+        if (settings.autoConvertToSingle) {
+          final singleBaseAmount = settings.getPlayTypeAmount('single');
+          _parsedItems = PlayTypeExpander.convertItems(_parsedItems, singleBaseAmount: singleBaseAmount);
         }
       });
     });
@@ -181,7 +187,7 @@ class _EntryPageState extends State<EntryPage> {
       void addGroup(List<String> groupLines, int lotteryType, String groupTag) {
         if (groupLines.isEmpty) return;
         final text = groupLines.join('\n');
-        final items = BatchParser.parse(text,
+        var items = BatchParser.parse(text,
           forcePlayType: forcePlayType,
           defaultMultiplier: 1.0,
           customRules: customRules,
@@ -191,6 +197,12 @@ class _EntryPageState extends State<EntryPage> {
           if (!item.isMultiplierCustomized && (item.multiplier - 1.0).abs() < 0.001) {
             item.multiplier = item.baseAmount > 0 ? perBetAmount / item.baseAmount : 1.0;
           }
+        }
+        // 自动转直选
+        if (settings.autoConvertToSingle) {
+          items = PlayTypeExpander.convertItems(items, singleBaseAmount: settings.getPlayTypeAmount('single'));
+        }
+        for (final item in items) {
           allBets.add(BetRecord(
             number: item.number,
             playType: item.playType,
