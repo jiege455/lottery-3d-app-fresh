@@ -103,7 +103,7 @@ class BatchParser {
     '豹子直选', '豹子全包',
     '一码定位', '二码定位',
     '复式全包', '组三全包', '组六全包',
-    '前两位', '后两位',
+    '前两位', '后两位', '前两码', '后两码', // 兼容"位"和"码"两种说法
     '直选', '组三', '组六', '独胆',
     '复式', '和数', '组选',
     '豹子',
@@ -1381,9 +1381,10 @@ class BatchParser {
   }
 
   static String _extractPos2Name(String prefix) {
-    if (prefix.contains('前两') || prefix.contains('首尾')) return '前两位';
-    if (prefix.contains('后两')) return '后两位';
-    return '前两位';
+    if (prefix.contains('前两')) return '前两位';  // 前两位
+    if (prefix.contains('后两')) return '后两位';  // 后两位
+    if (prefix.contains('首尾')) return '首尾';    // 首尾（修复：原来错误返回'前两位'）
+    return '前两位';                              // 默认前两位
   }
 
   static String _extractPosNameFromLine(String line) {
@@ -1394,9 +1395,10 @@ class BatchParser {
   }
 
   static String _extractPos2NameFromLine(String line) {
-    if (line.contains('前两') || line.contains('首尾')) return '前两位';
-    if (line.contains('后两')) return '后两位';
-    return '前两位';
+    if (line.contains('前两')) return '前两位';  // 前两位
+    if (line.contains('后两')) return '后两位';  // 后两位
+    if (line.contains('首尾')) return '首尾';    // 首尾（修复：原来错误返回'前两位'）
+    return '前两位';                            // 默认前两位
   }
 
   static List<ParsedItem> _parsePos2Auto(String line, PlayTypeConfig pc, double defaultMultiplier) {
@@ -1429,8 +1431,37 @@ class BatchParser {
 
   static List<ParsedItem> _parsePos2Forced(String line, double defaultMultiplier) {
     final config = PlayTypes.getByCode('pos2')!;
-    final parts = _splitContent(line);
     final items = <ParsedItem>[];
+
+    // ---- 第一步：检测整行是否包含位置关键词（前两/后两/首尾）----
+    // 如果包含，则位置关键词优先，整体提取位置+数字，不 split，不被星号格式覆盖
+    final hasPosKeyword = line.contains('前两') || line.contains('后两') || line.contains('首尾');
+    if (hasPosKeyword) {
+      final mult = _extractMultiplier(line) ?? defaultMultiplier; // 提取倍数
+      final posName = _extractPos2NameFromLine(line);             // 提取位置名称（位置关键词优先）
+      final clean = line.replaceAll(_multiplierRegex, '').trim(); // 去掉倍数后缀
+
+      // 从整行提取所有数字（去掉星号、横杠等非数字符号）
+      // 这样"首尾，4*9"→数字"49"→"首尾,49"；"后两位，*35"→数字"35"→"后两位,35"
+      final numStr = clean.replaceAll(RegExp(r'[^\d]'), '').trim();
+      if (numStr.length == 2) {
+        // 2位数字 → 组合为 "位置,数字"
+        items.add(ParsedItem(number: '$posName,$numStr', playType: config.code, playTypeName: config.name, multiplier: mult, color: config.color, baseAmount: config.baseAmount));
+        return items;
+      }
+      if (numStr.length > 2 && numStr.length % 2 == 0) {
+        // 多组2位数字（如"后两位 35 58"→ "3558"）→ 按每2位拆分
+        for (var i = 0; i < numStr.length; i += 2) {
+          items.add(ParsedItem(number: '$posName,${numStr.substring(i, i + 2)}', playType: config.code, playTypeName: config.name, multiplier: mult, color: config.color, baseAmount: config.baseAmount));
+        }
+        return items;
+      }
+      // 数字长度异常，跳过（不产生无效记录）
+      return items;
+    }
+
+    // ---- 第二步：不含位置关键词，走原来的 split 逻辑（支持批量如"35,58,38"）----
+    final parts = _splitContent(line);
 
     for (final part in parts) {
       final trimmed = part.trim();
@@ -1474,7 +1505,7 @@ class BatchParser {
     if (clean == '单' || clean == '双' || clean == '单双') return 'oddeven';
     if (RegExp(r'^[0-9]$').hasMatch(clean)) return 'dan';
     if (RegExp(r'^(百|十|个)位?\d$').hasMatch(clean)) return 'pos1';
-    if (RegExp(r'^(前两位|后两位|首尾),\d{2}$').hasMatch(clean)) return 'pos2';
+    if (RegExp(r'^(前两[位码]|后两[位码]|首尾)[,，：:]\d{2}$').hasMatch(clean)) return 'pos2'; // 兼容"位/码"和多种分隔符
     if (RegExp(r'^\d{2}[\*\-]$').hasMatch(clean) || RegExp(r'^[\*\-]\d{2}$').hasMatch(clean) || RegExp(r'^\d[\*\-]\d$').hasMatch(clean)) return 'pos2';
     final spanMatch = RegExp(r'^(\d)跨').firstMatch(clean);
     if (spanMatch != null) return 'span${spanMatch.group(1)}';

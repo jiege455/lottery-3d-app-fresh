@@ -41,7 +41,9 @@ class PlayTypes {
     PlayTypeConfig(code: 'pos1', name: '一码定位', category: '定位',
       ruleText: '输入位置 + 数字，如"百位，5"', example: '百位，5', color: Color(0xFF7C3AED), baseAmount: 10.0),
     PlayTypeConfig(code: 'pos2', name: '二码定位', category: '定位',
-      ruleText: '输入两位位置 + 数字，如"前两码，35"', example: '前两码，35', color: Color(0xFF7C3AED), baseAmount: 10.0),
+      ruleText: '输入位置+数字，如"前两位，35"。星号代替任意位：79*前两位、*79后两位、7*9首尾',
+      example: '前两位，35 / 后两位，59 / 首尾，38 / 7*9',
+      color: Color(0xFF7C3AED), baseAmount: 10.0),
 
     PlayTypeConfig(code: 'shuangfei_g3', name: '双飞对子', category: '双飞',
       ruleText: '开出对子形式 (组三), 整注 10 元', example: '112,223', isWholeLine: true, color: Color(0xFFDC2626), baseAmount: 10.0),
