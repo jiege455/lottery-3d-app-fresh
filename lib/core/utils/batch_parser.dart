@@ -98,10 +98,10 @@ class BatchParser {
   static const List<String> _validChineseKeywords = [
     '转圈组六全包', '转圈组三全包',
     '沾边组六', '沾边组三',
-    '转圈组六', '转圈组三', '直组各',
+    '转圈组六', '转圈组三', '转圈直选', '直组各',
     '双飞对子', '双飞组六',
     '豹子直选', '豹子全包',
-    '一码定位', '二码定位',
+    '一码定位', '二码定位', '两码定位',
     '复式全包', '组三全包', '组六全包',
     '前两位', '后两位', '前两码', '后两码', // 兼容"位"和"码"两种说法
     '直选', '组三', '组六', '独胆',
@@ -115,6 +115,9 @@ class BatchParser {
     '百', '十', '个',
     '各', '元', '福', '体',
     '全包',
+    // 以下为"X码"位数词，用于口语化前缀识别（如"两码组三"、"四码组六"）
+    '两码', '二码', '三码', '四码', '五码', '六码', '七码', '八码', '九码',
+    '胆', '拖',
   ];
 
   static final Set<String> _wholeLineNoNumberCodes = {
@@ -1128,6 +1131,11 @@ class BatchParser {
       if (customResult != null && customResult.isNotEmpty) return customResult;
     }
 
+    // 新增：口语化前缀识别（两码组三12 23、转圈直选123 342、百位3 十位5 等）
+    // 优先于其他识别逻辑，支持"玩法名称+多组数字"的统一输入
+    final spokenResult = _tryParseSpokenPrefix(input, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
+    if (spokenResult != null) return spokenResult;
+
     final multiLinePosResult = _tryParseMultiLinePosition(input, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
     if (multiLinePosResult != null) return multiLinePosResult;
 
@@ -1402,6 +1410,10 @@ class BatchParser {
   }
 
   static List<ParsedItem> _parsePos2Auto(String line, PlayTypeConfig pc, double defaultMultiplier) {
+    // 优先检测"两个独立位置词"格式（百位3 十位5 等）
+    final twoPosResult = _parsePos2FromTwoPositions(line, defaultMultiplier);
+    if (twoPosResult != null) return twoPosResult;
+
     final mult = _extractMultiplier(line);
     final clean = line.replaceAll(_multiplierRegex, '').trim();
 
@@ -1432,6 +1444,11 @@ class BatchParser {
   static List<ParsedItem> _parsePos2Forced(String line, double defaultMultiplier) {
     final config = PlayTypes.getByCode('pos2')!;
     final items = <ParsedItem>[];
+
+    // ---- 第0步：优先检测"两个独立位置词"格式（百位3 十位5、百3 个7 等）----
+    // 决策2：二码定位前缀可要可不要，支持无前缀自动识别
+    final twoPosResult = _parsePos2FromTwoPositions(line, defaultMultiplier);
+    if (twoPosResult != null) return twoPosResult;
 
     // ---- 第一步：检测整行是否包含位置关键词（前两/后两/首尾）----
     // 如果包含，则位置关键词优先，整体提取位置+数字，不 split，不被星号格式覆盖
@@ -1505,6 +1522,12 @@ class BatchParser {
     if (clean == '单' || clean == '双' || clean == '单双') return 'oddeven';
     if (RegExp(r'^[0-9]$').hasMatch(clean)) return 'dan';
     if (RegExp(r'^(百|十|个)位?\d$').hasMatch(clean)) return 'pos1';
+    // 新增：两位置词组合自动识别为 pos2（百位3 十位5、百3 个7 等）
+    final posPairs = _posPairRegex.allMatches(clean).toList();
+    if (posPairs.length == 2) {
+      final posSet = {posPairs[0].group(1)!, posPairs[1].group(1)!};
+      if (posSet.length == 2) return 'pos2';
+    }
     if (RegExp(r'^(前两[位码]|后两[位码]|首尾)[,，：:]\d{2}$').hasMatch(clean)) return 'pos2'; // 兼容"位/码"和多种分隔符
     if (RegExp(r'^\d{2}[\*\-]$').hasMatch(clean) || RegExp(r'^[\*\-]\d{2}$').hasMatch(clean) || RegExp(r'^\d[\*\-]\d$').hasMatch(clean)) return 'pos2';
     final spanMatch = RegExp(r'^(\d)跨').firstMatch(clean);
@@ -1517,6 +1540,9 @@ class BatchParser {
     if (RegExp(r'^\d{3}$').hasMatch(clean)) return _hasDuplicateDigit(clean) ? 'group3' : 'group6';
     final numVal = int.tryParse(clean);
     if (numVal != null && numVal >= 0 && numVal <= 27) return 'sum_$numVal';
+    // 修复：多组2位数字（"12 23"→"12,23"→"1223"）不应被合并识别为g6_4
+    // 若含分隔符且拆分后每组都是2位数字，则识别为 g3_2（交由后续拆分多组处理）
+    if (RegExp(r'^\d{2}[,，、\s]\d{2}(?:[,，、\s]\d{2})*$').hasMatch(clean)) return 'g3_2';
     final digitsOnly = clean.replaceAll(RegExp(r'[^0-9]'), '');
     if (digitsOnly.length >= 2 && digitsOnly.length <= 9) {
       final uniqueDigits = digitsOnly.split('').toSet().length;
@@ -1584,5 +1610,485 @@ class BatchParser {
       cleanNum = cleanNum.replaceAll(RegExp(r'[ *×xX]\d+\.?\d*$'), '').trim();
     }
     return ParsedItem(number: cleanNum.isEmpty ? number : cleanNum, playType: config.code, playTypeName: config.name, multiplier: mult, color: config.color, baseAmount: config.baseAmount);
+  }
+
+  // ==================== 口语化前缀识别（新增） ====================
+
+  // 口语化前缀正则定义
+  // 组三N码（N=2~9）+ 全包：匹配"两码组三"、"2码组3"、"组三两码"、"组三2"、"组三全包"
+  static final RegExp _g3SpokenRegex = RegExp(
+    r'^(?:([两二三四五六七八九2-9])\s*码\s*)?组\s*[三3]\s*(?:([两二三四五六七八九2-9])\s*码\s*)?(全包)?$'
+  );
+  // 组六N码（N=4~9）+ 全包：匹配"四码组六"、"4码组6"、"组六四码"、"组六4"、"组六全包"
+  static final RegExp _g6SpokenRegex = RegExp(
+    r'^(?:([四五六七八九4-9])\s*码\s*)?组\s*[六6]\s*(?:([四五六七八九4-9])\s*码\s*)?(全包)?$'
+  );
+  // 复式N码（N=3~9）+ 全包：匹配"复式三码"、"复式3码"、"复式全包"
+  static final RegExp _fsSpokenRegex = RegExp(
+    r'^复式\s*(?:([三三四五六七八九3-9])\s*码\s*)?(全包)?$'
+  );
+  // 转圈组六/组三N码 + 全包 + 转圈直选
+  static final RegExp _zqSpokenRegex = RegExp(
+    r'^转圈\s*(?:组\s*[六6]\s*(?:([三三四五六七八九3-9])\s*码\s*)?(全包)?|组\s*[三3]\s*(?:([二两三四五六七八九2-9])\s*码\s*)?(全包)?|直选)$'
+  );
+  // 沾边组六/组三N胆
+  static final RegExp _zblSpokenRegex = RegExp(
+    r'^沾边\s*组\s*[六6三3]\s*([1-7])\s*胆$'
+  );
+  // 胆拖：组六/组三 1胆N拖
+  static final RegExp _dtSpokenRegex = RegExp(
+    r'^组\s*[六6三3]\s*1\s*胆\s*([2-9])\s*拖$'
+  );
+  // 位置词+数字提取：匹配"百位3"、"百3"、"十位57"、"个位9"等
+  static final RegExp _posPairRegex = RegExp(r'(百|十|个)位?\s*(\d+)');
+  // 跨度口语化：匹配"5跨"、"五跨"
+  static final RegExp _spanSpokenRegex = RegExp(r'^([0-9])\s*跨$');
+  // 和数口语化：匹配"和数18"
+  static final RegExp _sumSpokenRegex = RegExp(r'^和数\s*([0-9]{1,2})$');
+
+  // 直接对应code的前缀映射（按长度降序匹配，避免短前缀截断长前缀）
+  static const List<MapEntry<String, String>> _directPrefixMap = [
+    MapEntry<String, String>('双飞对子', 'shuangfei_g3'),
+    MapEntry<String, String>('双飞组六', 'shuangfei_g6'),
+    MapEntry<String, String>('豹子直选', 'baozi_single'),
+    MapEntry<String, String>('豹子全包', 'baozi_all'),
+    MapEntry<String, String>('一码定位', 'pos1'),
+    MapEntry<String, String>('二码定位', 'pos2'),
+    MapEntry<String, String>('两码定位', 'pos2'),
+    MapEntry<String, String>('转圈直选', 'zq_direct'), // 特殊标记，多组3位数分别全排列
+    MapEntry<String, String>('独胆', 'dan'),
+    MapEntry<String, String>('直选', 'single'),
+    MapEntry<String, String>('组三', 'group3'),
+    MapEntry<String, String>('组六', 'group6'),
+    MapEntry<String, String>('豹子', 'baozi_single'),
+    MapEntry<String, String>('大小', 'bigsmall'),
+    MapEntry<String, String>('单双', 'oddeven'),
+  ];
+
+  /// 从行中提取"前缀玩法词"和"剩余数字内容"
+  /// 决策4：可分隔可不分隔
+  /// 核心思路：玩法词由中文字符和"X码/X胆/X拖/全包/直选"组成
+  /// 数字部分（投注号码）是连续的纯数字串（可能含分隔符和倍数后缀）
+  /// 用正则定位玩法词边界：玩法词必须含中文字符，数字部分以连续2位以上数字开头
+  /// "两码组三12 23" → ("两码组三", "12 23")
+  /// "2码组三12 23" → ("2码组三", "12 23")（阿拉伯数字位数词属玩法词部分）
+  /// "组三2码12 23" → ("组三2码", "12 23")
+  /// "转圈直选123 342" → ("转圈直选", "123 342")
+  /// "独胆5" → ("独胆", "5")（1位数字兜底）
+  static (String, String) _splitPrefixAndNumbers(String line) {
+    // 策略：玩法词 = 含中文字符的任意串（可夹杂数字、字母、码胆拖等）
+    // 数字部分 = 玩法词之后紧跟的连续2位以上数字串（投注号码）
+    // 关键：玩法词必须含中文，以此区分位数词数字和投注号码数字
+    // 正则：^(玩法词)\s*[:：]?\s*(2位以上数字...)$
+    //   - 玩法词: (.+?[\u4e00-\u9fa5].*?) 非贪婪，要求至少含1个中文
+    //   - 数字部分: (\d{2,}.*) 以2位以上数字开头
+    final match = RegExp(r'^(.+?[\u4e00-\u9fa5].*?)\s*[:：]?\s*(\d{2,}.*)$').firstMatch(line);
+    if (match != null) {
+      final prefix = match.group(1)!.trim();
+      final numbers = match.group(2)!.trim();
+      // 确保前缀不以纯数字结尾（避免把投注号码算进前缀）
+      return (prefix, numbers);
+    }
+    // 兜底：1位数字开头（独胆场景，如"独胆5"）
+    final singleMatch = RegExp(r'^(.+?[\u4e00-\u9fa5].*?)\s*[:：]?\s*(\d{1}.*)$').firstMatch(line);
+    if (singleMatch != null) {
+      final prefix = singleMatch.group(1)!.trim();
+      final numbers = singleMatch.group(2)!.trim();
+      return (prefix, numbers);
+    }
+    // 纯中文无数字（如"大小"、"单双"）
+    if (RegExp(r'^[\u4e00-\u9fa5]+$').hasMatch(line.trim())) {
+      return (line.trim(), '');
+    }
+    return ('', line.trim());
+  }
+
+  /// 口语化前缀匹配器
+  /// 返回: (playTypeCode, 提取的数字内容) 或 null
+  static (String, String)? _matchSpokenPrefix(String line) {
+    // 优先处理"数字在前的整行玩法"：5跨、和数18（这些数字是玩法标识，不是投注号码）
+    // 跨度（5跨、五跨）：数字+跨，整行匹配
+    final spanMatch = _spanSpokenRegex.firstMatch(line.trim());
+    if (spanMatch != null) {
+      final n = int.tryParse(spanMatch.group(1)!);
+      if (n != null && n >= 0 && n <= 9) return ('span$n', '');
+    }
+    // 和数（和数18）：中文+数字，整行匹配
+    final sumMatch = _sumSpokenRegex.firstMatch(line.trim());
+    if (sumMatch != null) {
+      final n = int.tryParse(sumMatch.group(1)!);
+      if (n != null && n >= 0 && n <= 27) return ('sum_$n', '');
+    }
+
+    // 胆拖特殊处理：组六1胆2拖1:23 1:34（冒号前数字不能被吞）
+    // 用整行正则提取"前缀玩法词"+"胆:拖数字部分"
+    final dtLineMatch = RegExp(r'^(组\s*[六6三3]\s*1\s*胆\s*([2-9])\s*拖)\s*[:：]?\s*(.+)$').firstMatch(line.trim());
+    if (dtLineMatch != null) {
+      final dtPrefix = dtLineMatch.group(1)!.trim();
+      final n = int.tryParse(dtLineMatch.group(2)!) ?? 2;
+      final numbers = dtLineMatch.group(3)!.trim();
+      final isG6 = dtPrefix.contains('六') || dtPrefix.contains('6');
+      return ('${isG6 ? 'g6' : 'g3'}_dt$n', numbers);
+    }
+
+    // 沾边特殊处理：沾边组六1胆1234（避免位数词数字被吞）
+    final zblLineMatch = RegExp(r'^(沾边\s*组\s*[六6三3]\s*([1-7])\s*胆)\s*[:：]?\s*(.+)$').firstMatch(line.trim());
+    if (zblLineMatch != null) {
+      final zblPrefix = zblLineMatch.group(1)!.trim();
+      final n = int.tryParse(zblLineMatch.group(2)!) ?? 1;
+      final numbers = zblLineMatch.group(3)!.trim();
+      final isG6 = zblPrefix.contains('六') || zblPrefix.contains('6');
+      return ('zbl_${isG6 ? 'g6' : 'g3'}_$n', numbers);
+    }
+
+    // 其他玩法：分离前缀和数字
+    final (prefixRaw, numbers) = _splitPrefixAndNumbers(line);
+    if (prefixRaw.isEmpty) return null;
+    final prefix = prefixRaw.replaceAll(RegExp(r'[:：]$'), '').trim();
+    if (prefix.isEmpty) return null;
+
+    // 3. 胆拖（组六1胆2拖）—— 已在上方整行匹配处理，此处兜底
+    final dtMatch = _dtSpokenRegex.firstMatch(prefix);
+    if (dtMatch != null) {
+      final n = int.tryParse(dtMatch.group(1)!) ?? 2;
+      final isG6 = prefix.contains('六') || prefix.contains('6');
+      return ('${isG6 ? 'g6' : 'g3'}_dt$n', numbers);
+    }
+
+    // 4. 沾边（沾边组六1胆）—— 已在上方整行匹配处理，此处兜底
+    final zblMatch = _zblSpokenRegex.firstMatch(prefix);
+    if (zblMatch != null) {
+      final n = int.tryParse(zblMatch.group(1)!) ?? 1;
+      final isG6 = prefix.contains('六') || prefix.contains('6');
+      return ('zbl_${isG6 ? 'g6' : 'g3'}_$n', numbers);
+    }
+
+    // 5. 转圈（转圈组六三码、转圈组三2码、转圈直选）
+    final zqMatch = _zqSpokenRegex.firstMatch(prefix);
+    if (zqMatch != null) {
+      // 转圈直选（特殊标记）
+      if (prefix.contains('直选')) return ('zq_direct', numbers);
+      final isG6 = prefix.contains('六') || prefix.contains('6');
+      final isAll = zqMatch.group(2) == '全包' || zqMatch.group(4) == '全包';
+      if (isAll) return (isG6 ? 'zq6_all' : 'zq3_all', numbers);
+      final digit1Str = zqMatch.group(1) ?? zqMatch.group(3);
+      if (digit1Str != null) {
+        final n = _parseChineseNum(digit1Str);
+        if (n != null) {
+          if (isG6 && n >= 3 && n <= 9) return ('zq6_$n', numbers);
+          if (!isG6 && n >= 2 && n <= 9) return ('zq3_$n', numbers);
+        }
+      }
+    }
+
+    // 6. 复式（复式三码、复式3码、复式全包）
+    final fsMatch = _fsSpokenRegex.firstMatch(prefix);
+    if (fsMatch != null) {
+      if (fsMatch.group(2) == '全包') return ('fs_all', numbers);
+      final dStr = fsMatch.group(1);
+      if (dStr != null) {
+        final n = _parseChineseNum(dStr);
+        if (n != null && n >= 3 && n <= 9) return ('fs_$n', numbers);
+      }
+    }
+
+    // 7. 组三N码（两码组三、2码组三、组三2、组三全包）
+    final g3Match = _g3SpokenRegex.firstMatch(prefix);
+    if (g3Match != null) {
+      if (g3Match.group(3) == '全包') return ('g3_all', numbers);
+      final d1 = g3Match.group(1);
+      final d2 = g3Match.group(2);
+      int? n;
+      if (d1 != null) n = _parseChineseNum(d1);
+      if (d2 != null) n = _parseChineseNum(d2);
+      if (n != null && n >= 2 && n <= 9) return ('g3_$n', numbers);
+      // 无位数词时（仅"组三"）根据数字长度推断（在调用方处理）
+    }
+
+    // 8. 组六N码（四码组六、4码组六、组六4、组六全包）
+    final g6Match = _g6SpokenRegex.firstMatch(prefix);
+    if (g6Match != null) {
+      if (g6Match.group(3) == '全包') return ('g6_all', numbers);
+      final d1 = g6Match.group(1);
+      final d2 = g6Match.group(2);
+      int? n;
+      if (d1 != null) n = _parseChineseNum(d1);
+      if (d2 != null) n = _parseChineseNum(d2);
+      if (n != null && n >= 4 && n <= 9) return ('g6_$n', numbers);
+    }
+
+    // 9. 直接映射（双飞对子、豹子直选、二码定位等）
+    for (final entry in _directPrefixMap) {
+      if (prefix == entry.key) return (entry.value, numbers);
+    }
+
+    return null;
+  }
+
+  /// 统一口语化前缀识别入口
+  /// 优先于现有 _detectPrefix 调用
+  static List<ParsedItem>? _tryParseSpokenPrefix(String input, {String? forcePlayType, double defaultMultiplier = 1.0}) {
+    final preprocessed = _preprocessInput(input);
+    if (preprocessed.trim().isEmpty) return null;
+
+    final lines = preprocessed.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    if (lines.isEmpty) return null;
+
+    final allResults = <ParsedItem>[];
+    var hasMatched = false;
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+      final match = _matchSpokenPrefix(trimmed);
+
+      if (match == null) {
+        // 未匹配口语前缀，交给现有逻辑处理
+        final items = _parseLine(trimmed, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
+        allResults.addAll(items);
+        continue;
+      }
+
+      final (code, numbers) = match;
+      final parsed = _buildSpokenItems(code, numbers, defaultMultiplier);
+      if (parsed.isNotEmpty) {
+        allResults.addAll(parsed);
+        hasMatched = true;
+      } else {
+        // 匹配到前缀但数字解析失败，回退到现有逻辑
+        final items = _parseLine(trimmed, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
+        allResults.addAll(items);
+      }
+    }
+
+    return hasMatched ? allResults : null;
+  }
+
+  /// 根据玩法code和数字内容构建 ParsedItem 列表
+  static List<ParsedItem> _buildSpokenItems(String code, String numbers, double defaultMultiplier) {
+    final mult = _extractMultiplier(numbers);
+    final cleanNumbers = numbers.replaceAll(_multiplierRegex, '').trim();
+    final effectiveMult = mult ?? defaultMultiplier;
+
+    // 转圈直选特殊处理：多组3位数分别全排列
+    if (code == 'zq_direct') {
+      return _expandZqDirect(cleanNumbers, effectiveMult);
+    }
+
+    final config = PlayTypes.getByCode(code);
+    if (config == null) return [];
+
+    // 整行类玩法（跨度/和数/大小/单双）不拆分多组
+    if (config.isWholeLine) {
+      if (cleanNumbers.isEmpty) {
+        // 无数字的整行玩法（如单独输入"5跨"、"大小"）
+        // span/sum 类玩法不需要number内容；大小/单双给默认值
+        if (code == 'bigsmall') return [_createItem('大', config, effectiveMult)];
+        if (code == 'oddeven') return [_createItem('单', config, effectiveMult)];
+        // span0~span9, sum_0~sum_27：number 传 code 自身即可（check 时不依赖number）
+        return [_createItem(code, config, effectiveMult)];
+      }
+      return [_createItem(cleanNumbers, config, effectiveMult)];
+    }
+
+    // "全包"类玩法（g3_all/g6_all/baozi_all/fs_all/zq6_all/zq3_all）不需要用户输入号码
+    // 空numbers时直接生成1条记录，由 PlayTypeExpander 负责展开所有组合
+    if (code.endsWith('_all') && cleanNumbers.isEmpty) {
+      return [_createItem(code, config, effectiveMult)];
+    }
+
+    // 拆分多组数字（支持各种分隔符）
+    final groups = _splitNumbersMulti(cleanNumbers);
+    if (groups.isEmpty) return [];
+
+    // pos2 特殊处理：支持"百位3 十位5"格式
+    if (code == 'pos2') {
+      return _parsePos2FromTwoPositions(numbers, defaultMultiplier) ?? _buildPos2FromGroups(groups, config, effectiveMult);
+    }
+
+    // pos1 特殊处理：支持"百位3 十位5 个位7"多位置
+    if (code == 'pos1') {
+      return _buildPos1FromGroups(groups, config, effectiveMult);
+    }
+
+    // 胆拖特殊处理：每组需含冒号
+    if (code.startsWith('g6_dt') || code.startsWith('g3_dt')) {
+      final items = <ParsedItem>[];
+      for (final g in groups) {
+        if (g.contains(':') || g.contains('：')) {
+          final normalized = g.replaceAll('：', ':');
+          items.add(ParsedItem(number: normalized, playType: config.code, playTypeName: config.name, multiplier: effectiveMult, color: config.color, baseAmount: config.baseAmount));
+        }
+      }
+      return items;
+    }
+
+    // 通用：每组生成1条记录
+    return groups.map((g) => ParsedItem(
+      number: g,
+      playType: config.code,
+      playTypeName: config.name,
+      multiplier: effectiveMult,
+      color: config.color,
+      baseAmount: config.baseAmount,
+    )).toList();
+  }
+
+  /// 拆分多组数字（支持各种分隔符）
+  static List<String> _splitNumbersMulti(String content) {
+    final normalized = _normalizeSeparators(content);
+    return normalized.split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  /// 转圈直选展开：多组3位数分别保持输入顺序全排列
+  /// 决策1方案B：保持输入顺序全排列
+  static List<ParsedItem> _expandZqDirect(String numbers, double multiplier) {
+    final groups = _splitNumbersMulti(numbers);
+    final singleConfig = PlayTypes.getByCode('single')!;
+    final result = <ParsedItem>[];
+    for (final group in groups) {
+      // 只处理3位数
+      if (group.length != 3) continue;
+      final digits = group.split('');
+      // _permute 全排列天然包含输入顺序本身作为第一个结果
+      for (final perm in _permute(digits)) {
+        result.add(ParsedItem(
+          number: perm,
+          playType: 'single',
+          playTypeName: '直选',
+          multiplier: multiplier,
+          color: singleConfig.color,
+          baseAmount: 2.0,
+        ));
+      }
+    }
+    return result;
+  }
+
+  /// 从"两个独立位置词"解析 pos2（支持多位数字笛卡尔积）
+  /// 输入示例: "百位35 十位7" → 前两位,37 + 前两位,57
+  /// 返回 null 表示未匹配（交给后续逻辑）
+  static List<ParsedItem>? _parsePos2FromTwoPositions(String line, double defaultMultiplier) {
+    final mult = _extractMultiplier(line);
+    final clean = line.replaceAll(_multiplierRegex, '').trim();
+    final effectiveMult = mult ?? defaultMultiplier;
+
+    // 提取所有"位置词+数字"对
+    final matches = _posPairRegex.allMatches(clean).toList();
+    if (matches.isEmpty) return null;
+
+    // 统计位置词种类
+    final posSet = <String>{};
+    for (final m in matches) {
+      posSet.add(m.group(1)!);
+    }
+
+    // 三位置齐全 → 走整体定位直选（决策3）
+    if (posSet.length == 3) {
+      return null; // 交给 _parsePosComposite 处理
+    }
+
+    // 只有2种位置词 → pos2
+    if (posSet.length != 2) return null;
+
+    final config = PlayTypes.getByCode('pos2')!;
+    final items = <ParsedItem>[];
+
+    // 按顺序每2个位置词一组（支持"百位3 十位5 百位7 个位9"多组）
+    for (var i = 0; i + 1 < matches.length; i += 2) {
+      final m1 = matches[i];
+      final m2 = matches[i + 1];
+      final pos1 = m1.group(1)!;
+      final num1 = m1.group(2)!;
+      final pos2 = m2.group(1)!;
+      final num2 = m2.group(2)!;
+
+      final posName = _inferPos2FromTwoPositions(pos1, pos2);
+      if (posName == null) continue;
+
+      // 提取候选数字列表（每位数字都是独立候选）
+      final digits1 = num1.split('');
+      final digits2 = num2.split('');
+
+      // 按物理顺序组合（百→十→个）
+      final (orderedDigits1, orderedDigits2) = _orderDigitsByPosName(posName, pos1, digits1, pos2, digits2);
+
+      // 笛卡尔积
+      for (final d1 in orderedDigits1) {
+        for (final d2 in orderedDigits2) {
+          items.add(ParsedItem(
+            number: '$posName,$d1$d2',
+            playType: config.code,
+            playTypeName: config.name,
+            multiplier: effectiveMult,
+            color: config.color,
+            baseAmount: config.baseAmount,
+          ));
+        }
+      }
+    }
+
+    return items.isEmpty ? null : items;
+  }
+
+  /// 两个位置词 → pos2 位置名映射
+  static String? _inferPos2FromTwoPositions(String pos1, String pos2) {
+    final posSet = {pos1, pos2};
+    if (posSet.contains('百') && posSet.contains('十')) return '前两位'; // 百+十 → 前两位
+    if (posSet.contains('十') && posSet.contains('个')) return '后两位'; // 十+个 → 后两位
+    if (posSet.contains('百') && posSet.contains('个')) return '首尾';   // 百+个 → 首尾
+    return null; // 无效组合
+  }
+
+  /// 按 pos2 位置名的物理顺序排列数字（百→十→个）
+  /// 返回 (第一位数字列表, 第二位数字列表)
+  static (List<String>, List<String>) _orderDigitsByPosName(
+    String posName,
+    String pos1, List<String> digits1,
+    String pos2, List<String> digits2,
+  ) {
+    if (posName == '前两位') {
+      // 百在前，十在后
+      if (pos1 == '百') return (digits1, digits2);
+      return (digits2, digits1);
+    }
+    if (posName == '后两位') {
+      // 十在前，个在后
+      if (pos1 == '十') return (digits1, digits2);
+      return (digits2, digits1);
+    }
+    // 首尾：百在前，个在后
+    if (pos1 == '百') return (digits1, digits2);
+    return (digits2, digits1);
+  }
+
+  /// 从已拆分的数字组构建 pos2 记录（兜底，无位置词时用）
+  static List<ParsedItem> _buildPos2FromGroups(List<String> groups, PlayTypeConfig config, double multiplier) {
+    return groups.map((g) {
+      // 每组应是2位数字
+      final numStr = g.replaceAll(RegExp(r'[^\d]'), '');
+      if (numStr.length == 2) {
+        return ParsedItem(number: '前两位,$numStr', playType: config.code, playTypeName: config.name, multiplier: multiplier, color: config.color, baseAmount: config.baseAmount);
+      }
+      return ParsedItem(number: g, playType: config.code, playTypeName: config.name, multiplier: multiplier, color: config.color, baseAmount: config.baseAmount);
+    }).toList();
+  }
+
+  /// 从已拆分的数字组构建 pos1 记录
+  static List<ParsedItem> _buildPos1FromGroups(List<String> groups, PlayTypeConfig config, double multiplier) {
+    final items = <ParsedItem>[];
+    for (final g in groups) {
+      // 支持"百位3"格式
+      final match = RegExp(r'^(百|十|个)位?\s*(\d+)$').firstMatch(g);
+      if (match != null) {
+        final posName = match.group(1) == '百' ? '百位' : (match.group(1) == '十' ? '十位' : '个位');
+        items.add(ParsedItem(number: '$posName,${match.group(2)}', playType: config.code, playTypeName: config.name, multiplier: multiplier, color: config.color, baseAmount: config.baseAmount));
+      } else {
+        items.add(ParsedItem(number: g, playType: config.code, playTypeName: config.name, multiplier: multiplier, color: config.color, baseAmount: config.baseAmount));
+      }
+    }
+    return items;
   }
 }
