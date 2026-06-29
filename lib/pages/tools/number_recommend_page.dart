@@ -142,6 +142,9 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
       final fu6 = genUniqueDiff1(6, fu5, 2); // 6码：与福5码共同≤2
       final fu7 = genUniqueDiff2(7, fu5, 2, fu6, 3); // 7码：与福5码≤2，与福6码≤3
 
+      fu5.sort(); // 5码：按从小到大排序，方便阅读
+      fu6.sort(); // 6码：按从小到大排序
+      fu7.sort(); // 7码：按从小到大排序
       _fu5Ma = fu5.join(); // 5码：无顿号，直接拼接
       _fu6Ma = fu6.join(); // 6码：无顿号
       _fu7Ma = fu7.join(); // 7码：无顿号
@@ -155,6 +158,9 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
       final pai6 = genUniqueDiff2(6, pai5, 2, fu6, 3); // 6码：与排5码≤2，与福6码≤3
       final pai7 = genUniqueDiff3(7, pai5, 2, pai6, 3, fu7, 3); // 7码：与排5码≤2，与排6码≤3，与福7码≤3
 
+      pai5.sort(); // 5码：按从小到大排序，方便阅读
+      pai6.sort(); // 6码：按从小到大排序
+      pai7.sort(); // 7码：按从小到大排序
       _pai5Ma = pai5.join(); // 5码：无顿号
       _pai6Ma = pai6.join(); // 6码：无顿号
       _pai7Ma = pai7.join(); // 7码：无顿号

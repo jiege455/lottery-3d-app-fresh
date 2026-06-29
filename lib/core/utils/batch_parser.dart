@@ -40,6 +40,10 @@ class BatchParser {
     result = result.replaceAll(RegExp(r'(?<=\d{3})\.(?=\d)'), ',');
     result = result.replaceAll(RegExp(r"(?<=\d)'(?=\d)"), ',');
     result = result.replaceAll(RegExp(r'[\s\u3000]+'), ',');
+    // 兜底：保留数字/中文/字母/乘号，其余所有符号全转为逗号
+    result = result.replaceAll(RegExp(r'[^0-9a-zA-Z\u4e00-\u9fff\u3400-\u4dbf*\u00d7xX,]'), ',');
+    // 合并连续逗号
+    result = result.replaceAll(RegExp(r',,+'), ',');
     return result;
   }
   static final RegExp _multiplierRegex = RegExp(r'[*×xX](\d+\.?\d*)$');
