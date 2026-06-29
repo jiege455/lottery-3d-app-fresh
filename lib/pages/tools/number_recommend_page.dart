@@ -65,39 +65,100 @@ class _NumberRecommendPageState extends State<NumberRecommendPage> {
   void _generate() {
     final rand = Random();
 
-    List<int> randomDigits(int count) {
-      return List.generate(count, (_) => rand.nextInt(10));
+    // 生成n个互不重复的0-9数字（用于三胆、5码、6码、7码）
+    List<int> randomUniqueDigits(int count) {
+      final pool = List.generate(10, (i) => i); // 0-9池
+      pool.shuffle(rand); // 随机打乱
+      return pool.take(count).toList(); // 取前count个
     }
 
-    List<int> randomUniqueDigits(int count) {
-      final pool = List.generate(10, (i) => i);
-      pool.shuffle(rand);
-      return pool.take(count).toList();
+    // 计算两个数字列表的共同数字数量（用Set交集，不考虑重复）
+    int countCommon(List<int> a, List<int> b) {
+      return a.toSet().intersection(b.toSet()).length;
     }
+
+    // 生成n个不重复数字，与1个参考列表共同数字≤max1
+    // 用于：福6码(与5码≤2)、排5码(与福5码≤3)
+    List<int> genUniqueDiff1(int n, List<int> ref1, int max1, {int maxRetry = 30}) {
+      for (int i = 0; i < maxRetry; i++) {
+        final candidate = randomUniqueDigits(n);
+        if (countCommon(candidate, ref1) <= max1) return candidate; // 满足约束
+      }
+      return randomUniqueDigits(n); // 兜底：重试maxRetry次后放弃
+    }
+
+    // 生成n个不重复数字，与2个参考列表都满足约束
+    // 用于：福7码(与5码≤2,与6码≤3)、排6码(与排5码≤2,与福6码≤3)
+    List<int> genUniqueDiff2(int n, List<int> ref1, int max1, List<int> ref2, int max2, {int maxRetry = 50}) {
+      for (int i = 0; i < maxRetry; i++) {
+        final candidate = randomUniqueDigits(n);
+        if (countCommon(candidate, ref1) <= max1 && countCommon(candidate, ref2) <= max2) {
+          return candidate; // 同时满足两个约束
+        }
+      }
+      return randomUniqueDigits(n); // 兜底
+    }
+
+    // 生成n个不重复数字，与3个参考列表都满足约束
+    // 用于：排7码(与排5码≤2,与排6码≤3,与福7码≤3)
+    List<int> genUniqueDiff3(int n, List<int> ref1, int max1, List<int> ref2, int max2, List<int> ref3, int max3, {int maxRetry = 80}) {
+      for (int i = 0; i < maxRetry; i++) {
+        final candidate = randomUniqueDigits(n);
+        if (countCommon(candidate, ref1) <= max1 &&
+            countCommon(candidate, ref2) <= max2 &&
+            countCommon(candidate, ref3) <= max3) {
+          return candidate; // 同时满足三个约束
+        }
+      }
+      return randomUniqueDigits(n); // 兜底
+    }
+
+    // 生成字符串，确保与fuValue不同（用于三胆、双飞、18注的福排差异）
+    String genDiffString(String fuValue, String Function() gen) {
+      for (int i = 0; i < 10; i++) {
+        final v = gen();
+        if (v != fuValue) return v; // 与福不同
+      }
+      return gen(); // 兜底
+    }
+
+    // 生成三胆字符串（3个不重复数字，带顿号）
+    String genSanDan() => randomUniqueDigits(3).join('\u3001');
+    // 生成双飞字符串（3组2位全随机，带顿号）
+    String genShuangFei() =>
+        List.generate(3, (_) => '${rand.nextInt(10)}${rand.nextInt(10)}').join('\u3001');
+    // 生成18注直组字符串（18组3位全随机，带顿号）
+    String gen18Zhu() =>
+        List.generate(18, (_) => '${rand.nextInt(10)}${rand.nextInt(10)}${rand.nextInt(10)}').join('\u3001');
 
     setState(() {
       _issue = _getIssue();
 
-      _fuSanDan = randomDigits(3).join('\u3001');
-      _paiSanDan = randomDigits(3).join('\u3001');
+      // ===== 福资料 =====
+      _fuSanDan = genSanDan(); // 三胆：3个不重复
+      _fuShuangFei = genShuangFei(); // 双飞：全随机
 
-      _fuShuangFei =
-          List.generate(3, (_) => '${rand.nextInt(10)}${rand.nextInt(10)}').join('\u3001');
-      _paiShuangFei =
-          List.generate(3, (_) => '${rand.nextInt(10)}${rand.nextInt(10)}').join('\u3001');
+      final fu5 = randomUniqueDigits(5); // 5码：5个不重复，无约束
+      final fu6 = genUniqueDiff1(6, fu5, 2); // 6码：与福5码共同≤2
+      final fu7 = genUniqueDiff2(7, fu5, 2, fu6, 3); // 7码：与福5码≤2，与福6码≤3
 
-      _fu5Ma = randomUniqueDigits(5).join('\u3001');
-      _fu6Ma = randomUniqueDigits(6).join('\u3001');
-      _fu7Ma = randomUniqueDigits(7).join('\u3001');
+      _fu5Ma = fu5.join(); // 5码：无顿号，直接拼接
+      _fu6Ma = fu6.join(); // 6码：无顿号
+      _fu7Ma = fu7.join(); // 7码：无顿号
+      _fu18Zhu = gen18Zhu(); // 18注：全随机
 
-      _pai5Ma = randomUniqueDigits(5).join('\u3001');
-      _pai6Ma = randomUniqueDigits(6).join('\u3001');
-      _pai7Ma = randomUniqueDigits(7).join('\u3001');
+      // ===== 排资料（与福有差异约束）=====
+      _paiSanDan = genDiffString(_fuSanDan, genSanDan); // 三胆：与福不同
+      _paiShuangFei = genDiffString(_fuShuangFei, genShuangFei); // 双飞：与福不同
 
-      _fu18Zhu =
-          List.generate(18, (_) => '${rand.nextInt(10)}${rand.nextInt(10)}${rand.nextInt(10)}').join('\u3001');
-      _pai18Zhu =
-          List.generate(18, (_) => '${rand.nextInt(10)}${rand.nextInt(10)}${rand.nextInt(10)}').join('\u3001');
+      final pai5 = genUniqueDiff1(5, fu5, 3); // 5码：与福5码共同≤3
+      final pai6 = genUniqueDiff2(6, pai5, 2, fu6, 3); // 6码：与排5码≤2，与福6码≤3
+      final pai7 = genUniqueDiff3(7, pai5, 2, pai6, 3, fu7, 3); // 7码：与排5码≤2，与排6码≤3，与福7码≤3
+
+      _pai5Ma = pai5.join(); // 5码：无顿号
+      _pai6Ma = pai6.join(); // 6码：无顿号
+      _pai7Ma = pai7.join(); // 7码：无顿号
+      _pai18Zhu = genDiffString(_fu18Zhu, gen18Zhu); // 18注：与福不同
 
       _generated = true;
     });
