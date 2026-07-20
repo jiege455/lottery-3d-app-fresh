@@ -133,8 +133,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
 
   // ====================================================================
   // 保存走势图为图片到手机
-  // 策略：先尝试保存到公共Pictures目录（需权限），成功则直接提示
-  // 失败则保存到临时目录并通过系统分享功能让用户选择保存到相册
+  // 策略：
+  // 1. 保存到应用专属外部目录（无需权限，一定可写，文件管理器可见）
+  // 2. 自动弹出系统分享窗口，用户可直接"保存到相册"或分享到微信等
   // ====================================================================
   Future<void> _saveChartAsImage() async {
     try {
@@ -147,59 +148,43 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         return;
       }
 
-      // 2. 生成文件名
+      // 2. 保存到应用专属外部目录（无需权限，Android各版本均可写）
       final fileName = '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}.png';
+      String savedPath = '';
 
-      // 3. 先尝试请求存储权限，然后保存到公共Pictures目录
-      bool savedToAlbum = false;
-      if (Platform.isAndroid) {
-        // 请求存储权限
-        Permission permission = Permission.storage;
-        final status = await permission.request();
-        if (status.isGranted || status.isLimited) {
-          try {
-            final publicDir = Directory('/storage/emulated/0/Pictures/走势图');
-            if (!await publicDir.exists()) {
-              await publicDir.create(recursive: true);  // 创建目录
-            }
-            final file = File('${publicDir.path}/$fileName');
-            await file.writeAsBytes(imageBytes);        // 写入图片字节
-            savedToAlbum = true;
-          } catch (e) {
-            // Android 10+ 分区存储限制，直接写公共目录会失败
-            debugPrint('[TrendChart] 公共目录保存失败: $e');
+      try {
+        final externalDir = await getExternalStorageDirectory();
+        if (externalDir != null) {
+          final appDir = Directory('${externalDir.path}/走势图');
+          if (!await appDir.exists()) {
+            await appDir.create(recursive: true);  // 创建目录
           }
+          final file = File('${appDir.path}/$fileName');
+          await file.writeAsBytes(imageBytes);     // 写入图片
+          savedPath = file.path;
         }
+      } catch (e) {
+        debugPrint('[TrendChart] 应用外部目录保存失败: $e');
       }
 
-      if (savedToAlbum && mounted) {
-        ToastUtil.success(context, '已保存到相册 Pictures/走势图');
-        return;
+      // 3. 如果外部目录失败，回退到内部文档目录
+      if (savedPath.isEmpty) {
+        final directory = await getApplicationDocumentsDirectory();
+        final picturesDir = Directory('${directory.path}/走势图');
+        if (!await picturesDir.exists()) {
+          await picturesDir.create(recursive: true);
+        }
+        final file = File('${picturesDir.path}/$fileName');
+        await file.writeAsBytes(imageBytes);
+        savedPath = file.path;
       }
 
-      // 4. 公共目录保存失败，保存到临时目录并通过系统分享
-      //    用户可通过分享界面选择"保存到相册"、"保存到文件"等选项
-      final directory = await getTemporaryDirectory();
-      final filePath = '${directory.path}/$fileName';
-      final file = File(filePath);
-      await file.writeAsBytes(imageBytes);
-
+      // 4. 自动弹出系统分享窗口，用户可选择"保存到相册"或分享
       if (mounted) {
-        // 先提示用户
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('已生成走势图，请通过分享保存到相册'),
-            duration: const Duration(seconds: 2),
-            action: SnackBarAction(
-              label: '分享/保存',
-              onPressed: () async {
-                await Share.shareXFiles(
-                  [XFile(filePath)],
-                  text: '$_lotteryName 走势图（最近$_periodCount期）',
-                );
-              },
-            ),
-          ),
+        ToastUtil.success(context, '图片已生成，正在打开分享...');
+        await Share.shareXFiles(
+          [XFile(savedPath)],
+          text: '$_lotteryName 走势图（最近$_periodCount期）',
         );
       }
     } catch (e) {
@@ -318,8 +303,8 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           ),
         ),
         delay: const Duration(milliseconds: 500),           // 等待渲染完成
-        pixelRatio: 4.0,                                   // 像素比4.0，截图超高清
-        targetSize: Size(tableWidth, contentHeight),
+        pixelRatio: 3.0,                                   // 像素比3.0，高清截图
+        // 不设targetSize，让截图按实际渲染尺寸输出，避免缩放导致模糊
       );
 
       if (result == null) {
