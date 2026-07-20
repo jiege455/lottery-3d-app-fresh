@@ -82,6 +82,9 @@ class BatchParser {
 
   static final RegExp _shuangFeiRegex = RegExp(r'^双飞\s*(\d{2})\s*([*×xX]?\d*\.?\d*)\s*(米|元)?$');
 
+  // 双飞多组：匹配"双飞12 23 34"或"双飞12*5 23"（多组2位数）
+  static final RegExp _shuangFeiMultiRegex = RegExp(r'^双飞\s+(.+)$');
+
   static final RegExp _zhuanQuanRegex = RegExp(r'^(\d{2,9})\s*转圈组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(倍|米|元)?$');
 
   static final RegExp _zhanBianRegex = RegExp(r'^(\d{1,7})\s*沾边组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(倍|米|元)?$');
@@ -102,6 +105,7 @@ class BatchParser {
   static const List<String> _validChineseKeywords = [
     '转圈组六全包', '转圈组三全包',
     '沾边组六', '沾边组三',
+    '转圈直选组六', '转圈直选组三',  // 转圈直选组六/组三：号码展开为全排列直选
     '转圈组六', '转圈组三', '转圈直选', '直组各',
     '双飞对子', '双飞组六',
     '豹子直选', '豹子全包',
@@ -109,7 +113,9 @@ class BatchParser {
     '复式全包', '组三全包', '组六全包',
     '前两位', '后两位', '前两码', '后两码', // 兼容"位"和"码"两种说法
     '直选', '组三', '组六', '独胆',
-    '复式', '和数', '组选',
+    '复式', '复试',  // 复试=复式别名
+    '和数', '和值',  // 和值：支持多值输入（和值5 6 7）
+    '组选',
     '豹子',
     '大小', '单双',
     '百位', '十位', '个位',
@@ -212,7 +218,11 @@ class BatchParser {
     final processedLines = <String>[];
     for (final line in lines) {
       var stripped = line.trim();
-      stripped = stripped.replaceFirst(RegExp(r'^(福(彩)?|体(彩)?|排列三):\s*'), '');
+      // 保留"福"/"体"字符作为彩票类型标记，去掉"彩"和冒号
+      stripped = stripped.replaceFirst(RegExp(r'^(福)(彩)?[:：]\s*'), r'$1 ');  // 福:或福彩: → 福
+      stripped = stripped.replaceFirst(RegExp(r'^(体)(彩)?[:：]\s*'), r'$1 ');  // 体:或体彩: → 体
+      // 排列三前缀仍然去掉（排列三不做彩票类型标记）
+      stripped = stripped.replaceFirst(RegExp(r'^排列三[:：]\s*'), '');
       var processed = _filterUnrecognizedChinese(stripped);
       processed = _ensurePrefixColon(processed);
       processedLines.add(processed);
@@ -579,6 +589,46 @@ class BatchParser {
 
     for (final line in lines) {
       final trimmed = line.trim();
+
+      // 优先尝试匹配双飞多组格式（"双飞12 23 34"）
+      final multiMatch = _shuangFeiMultiRegex.firstMatch(trimmed);
+      if (multiMatch != null) {
+        final content = multiMatch.group(1)!.trim();  // 提取双飞后面的全部内容
+        // 提取倍数后缀
+        final mult = _extractMultiplier(content);
+        // 去掉倍数后缀得到纯数字内容
+        final cleanContent = content.replaceAll(_multiplierRegex, '').trim();
+        final effectiveMult = mult ?? defaultMultiplier;
+
+        // 拆分多组2位数
+        final groups = _splitNumbersMulti(cleanContent);
+        for (final group in groups) {
+          if (group.length != 2) continue;  // 只处理2位数
+          final d1 = group[0];  // 第一个数字
+          final d2 = group[1];  // 第二个数字
+          // 展开为同时包含d1和d2的所有三位数直选
+          final expanded = _expandShuangFeiDigits(d1, d2);
+          final singleConfig = PlayTypes.getByCode('single')!;
+          // 均分金额：总金额 = effectiveMult * 10元（双飞默认10元），每注金额 = 总金额 / 注数
+          final totalAmount = effectiveMult * 10.0;
+          final perBetMult = totalAmount / (expanded.length * 2.0);
+          for (final num in expanded) {
+            results.add(ParsedItem(
+              number: num,
+              playType: 'single',
+              playTypeName: '直选',
+              multiplier: perBetMult,
+              color: singleConfig.color,
+              baseAmount: 2.0,
+              isMultiplierCustomized: true,  // 标记倍数为自定义
+            ));
+          }
+        }
+        hasShuangFei = true;
+        continue;
+      }
+
+      // 保留原有单组双飞匹配逻辑
       final match = _shuangFeiRegex.firstMatch(trimmed);
       if (match == null) {
         normalLines.add(trimmed);
@@ -1659,7 +1709,10 @@ class BatchParser {
     MapEntry<String, String>('一码定位', 'pos1'),
     MapEntry<String, String>('二码定位', 'pos2'),
     MapEntry<String, String>('两码定位', 'pos2'),
+    MapEntry<String, String>('转圈直选组六', 'zq6_direct'), // 转圈直选组六：多组号码展开为组六全排列直选
+    MapEntry<String, String>('转圈直选组三', 'zq3_direct'), // 转圈直选组三：多组号码展开为组三全排列直选
     MapEntry<String, String>('转圈直选', 'zq_direct'), // 特殊标记，多组3位数分别全排列
+    MapEntry<String, String>('复试', 'fs_auto'), // 复试=复式别名，自动推断
     MapEntry<String, String>('独胆', 'dan'),
     MapEntry<String, String>('直选', 'single'),
     MapEntry<String, String>('组三', 'group3'),
@@ -1710,6 +1763,17 @@ class BatchParser {
   /// 口语化前缀匹配器
   /// 返回: (playTypeCode, 提取的数字内容) 或 null
   static (String, String)? _matchSpokenPrefix(String line) {
+    // 福/体前缀识别（最高优先级）
+    // 匹配"福123 234十直"、"体123 234五组"、"福123 234 20米直"等
+    final fuTiMatch = RegExp(r'^([福体])\s*(.+)$').firstMatch(line.trim());
+    if (fuTiMatch != null) {
+      final lotteryChar = fuTiMatch.group(1)!;  // 提取"福"或"体"字符
+      final rest = fuTiMatch.group(2)!.trim();  // 提取剩余内容
+      final lotteryType = lotteryChar == '福' ? 1 : 2;  // 福=1(福彩3D), 体=2(体彩P3)
+      // 返回lottery标记+类型编号，后续处理中递归识别剩余部分
+      return ('lottery_$lotteryType', rest);
+    }
+
     // 优先处理"数字在前的整行玩法"：5跨、和数18（这些数字是玩法标识，不是投注号码）
     // 跨度（5跨、五跨）：数字+跨，整行匹配
     final spanMatch = _spanSpokenRegex.firstMatch(line.trim());
@@ -1722,6 +1786,71 @@ class BatchParser {
     if (sumMatch != null) {
       final n = int.tryParse(sumMatch.group(1)!);
       if (n != null && n >= 0 && n <= 27) return ('sum_$n', '');
+    }
+
+    // 和值（和值5、和值5 6 7）：中文+数字，支持多值
+    final heZhiMatch = RegExp(r'^和值\s*([\d\s,，、]+)$').firstMatch(line.trim());
+    if (heZhiMatch != null) {
+      // 返回特殊标记，后续处理多值
+      return ('hezhi_multi', heZhiMatch.group(1)!.trim());
+    }
+
+    // 组选后缀：匹配"123 234组选各50米"、"123 234组选各50元"等
+    // 号码在前，组选关键词在后，带金额
+    final zuXuanMatch = RegExp(r'^(\d[\d\s,，、]*)\s*组选\s*各?\s*(\d+(?:\.\d+)?)\s*(米|元|倍)?$').firstMatch(line.trim());
+    if (zuXuanMatch != null) {
+      // 返回标记：号码|金额|单位
+      return ('zuxuan_amount', '${zuXuanMatch.group(1)}|${zuXuanMatch.group(2)}|${zuXuanMatch.group(3) ?? '元'}');
+    }
+
+    // 倍数组选："123 234五组" 或 "123 234各五组" 或 "123 234五组选"
+    final zuXuanMultMatch = RegExp(r'^(\d[\d\s,，、]*)\s*各?\s*([一二两三四五六七八九十\d]+)\s*组选?\s*$').firstMatch(line.trim());
+    if (zuXuanMultMatch != null) {
+      // 解析中文/阿拉伯数字为倍数
+      final mult = _parseChineseNum(zuXuanMultMatch.group(2) ?? '') ?? 1;
+      // 返回标记：号码|倍数
+      return ('zuxuan_mult', '${zuXuanMultMatch.group(1)}|$mult');
+    }
+
+    // 直选倍数后缀："123 234五直" = 5倍直选
+    final zhiXuanMultMatch = RegExp(r'^(\d[\d\s,，、]*)\s*([一二两三四五六七八九十\d]+)\s*直\s*$').firstMatch(line.trim());
+    if (zhiXuanMultMatch != null) {
+      // 解析中文/阿拉伯数字为倍数
+      final mult = _parseChineseNum(zhiXuanMultMatch.group(2) ?? '') ?? 1;
+      // 返回标记：号码|倍数
+      return ('single_mult', '${zhiXuanMultMatch.group(1)}|$mult');
+    }
+
+    // 多码+组三组六分别金额：
+    // "0347组三50组六20" → 组三50米+组六20米
+    // "356789组三组六200" → 组三200米+组六200米（同金额格式）
+    // 优先匹配"组三金额+组六金额"格式
+    final nCodeG3G6BothMatch = RegExp(r'^(\d{2,9})\s*组\s*[三3]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*组\s*[六6]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*$').firstMatch(line.trim());
+    if (nCodeG3G6BothMatch != null) {
+      final digits = nCodeG3G6BothMatch.group(1)!;  // 多码数字
+      final g3Amt = nCodeG3G6BothMatch.group(2)!;   // 组三金额
+      final g6Amt = nCodeG3G6BothMatch.group(3)!;   // 组六金额
+      return ('ncode_g3g6', '$digits|$g3Amt|$g6Amt');
+    }
+    // 再匹配"组三组六同金额"格式：356789组三组六200
+    final nCodeG3G6SameMatch = RegExp(r'^(\d{2,9})\s*组\s*[三3]\s*组\s*[六6]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*$').firstMatch(line.trim());
+    if (nCodeG3G6SameMatch != null) {
+      final digits = nCodeG3G6SameMatch.group(1)!;  // 多码数字
+      final amount = nCodeG3G6SameMatch.group(2)!;  // 同金额
+      return ('ncode_g3g6', '$digits|$amount|$amount');  // 组三和组六用相同金额
+    }
+    // 最后匹配"仅组三"或"仅组六"格式：0347组三50 或 0347组六20
+    final nCodeG3OnlyMatch = RegExp(r'^(\d{2,9})\s*组\s*[三3]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*$').firstMatch(line.trim());
+    if (nCodeG3OnlyMatch != null) {
+      final digits = nCodeG3OnlyMatch.group(1)!;
+      final g3Amt = nCodeG3OnlyMatch.group(2)!;
+      return ('ncode_g3g6', '$digits|$g3Amt|');  // 组六金额为空
+    }
+    final nCodeG6OnlyMatch = RegExp(r'^(\d{2,9})\s*组\s*[六6]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*$').firstMatch(line.trim());
+    if (nCodeG6OnlyMatch != null) {
+      final digits = nCodeG6OnlyMatch.group(1)!;
+      final g6Amt = nCodeG6OnlyMatch.group(2)!;
+      return ('ncode_g3g6', '$digits||$g6Amt');  // 组三金额为空
     }
 
     // 胆拖特殊处理：组六1胆2拖1:23 1:34（冒号前数字不能被吞）
@@ -1782,6 +1911,24 @@ class BatchParser {
           if (isG6 && n >= 3 && n <= 9) return ('zq6_$n', numbers);
           if (!isG6 && n >= 2 && n <= 9) return ('zq3_$n', numbers);
         }
+      }
+    }
+
+    // 5b. 复试 = 复式的别名（复试三码 → fs_3）
+    if (prefix.contains('复试')) {
+      // 将"复试"替换为"复式"后走复式匹配逻辑
+      final fsPrefix = prefix.replaceFirst('复试', '复式');
+      final fsMatch2 = _fsSpokenRegex.firstMatch(fsPrefix);
+      if (fsMatch2 != null) {
+        // 匹配到"全包"
+        if (fsMatch2.group(2) == '全包') return ('fs_all', numbers);
+        final dStr = fsMatch2.group(1);
+        if (dStr != null) {
+          final n = _parseChineseNum(dStr);
+          if (n != null && n >= 3 && n <= 9) return ('fs_$n', numbers);
+        }
+        // 复试无位数词时，根据数字长度推断
+        return ('fs_auto', numbers);  // 新标记：自动推断
       }
     }
 
@@ -1876,6 +2023,265 @@ class BatchParser {
     // 转圈直选特殊处理：多组3位数分别全排列
     if (code == 'zq_direct') {
       return _expandZqDirect(cleanNumbers, effectiveMult);
+    }
+
+    // 转圈直选组六：多组3位数分别组六全排列（6注/组）
+    if (code == 'zq6_direct') {
+      return _expandZq6Direct(cleanNumbers, effectiveMult);
+    }
+
+    // 转圈直选组三：多组2位数分别组三全排列（6注/组）
+    if (code == 'zq3_direct') {
+      return _expandZq3Direct(cleanNumbers, effectiveMult);
+    }
+
+    // 复试自动推断：根据输入数字位数确定复式码数
+    if (code == 'fs_auto') {
+      if (cleanNumbers.isEmpty) return [];  // 无数字则返回空
+      final groups = _splitNumbersMulti(cleanNumbers);  // 拆分多组数字
+      final result = <ParsedItem>[];
+      for (final group in groups) {
+        // 提取唯一数字并排序
+        final uniqueDigits = group.split('').toSet().toList()..sort();
+        final count = uniqueDigits.length;  // 唯一数字个数即为复式码数
+        if (count < 3 || count > 9) continue;  // 码数范围3~9
+        final config = PlayTypes.getByCode('fs_$count');
+        if (config == null) continue;  // 玩法配置不存在则跳过
+        result.add(ParsedItem(
+          number: uniqueDigits.join(),  // 排序后的数字作为号码
+          playType: config.code,
+          playTypeName: config.name,
+          multiplier: effectiveMult,
+          color: config.color,
+          baseAmount: config.baseAmount,
+        ));
+      }
+      return result;
+    }
+
+    // 和值多值：和值5 6 7 → 分别展开每个和值的直选号码
+    if (code == 'hezhi_multi') {
+      // 按分隔符拆分多个和值
+      final values = cleanNumbers.split(RegExp(r'[\s,，、]+')).where((s) => s.isNotEmpty).toList();
+      final result = <ParsedItem>[];
+      for (final val in values) {
+        final n = int.tryParse(val);  // 解析为整数
+        if (n == null || n < 0 || n > 27) continue;  // 和值范围0~27
+        final config = PlayTypes.getByCode('sum_$n');
+        if (config == null) continue;  // 玩法配置不存在则跳过
+        result.add(ParsedItem(
+          number: 'sum_$n',  // 和值标记作为号码
+          playType: config.code,
+          playTypeName: config.name,
+          multiplier: effectiveMult,
+          color: config.color,
+          baseAmount: config.baseAmount,
+        ));
+      }
+      return result;
+    }
+
+    // 组选+金额：每个号码按金额展开为转圈直选
+    // 格式："123 234组选各50米" → 每个号码50元展开为全排列直选
+    if (code == 'zuxuan_amount') {
+      final parts = cleanNumbers.split('|');  // 拆分号码|金额|单位
+      if (parts.length < 2) return [];  // 格式不对则返回空
+      final nums = parts[0];  // 号码部分
+      final amount = double.tryParse(parts[1]) ?? 0;  // 金额
+      // 拆分多组号码
+      final groups = _splitNumbersMulti(nums);
+      final result = <ParsedItem>[];
+      for (final group in groups) {
+        // 判断组六还是组三（有无重复数字）
+        final isGroup3 = _hasDuplicateDigit(group);
+        // 展开为全排列号码
+        final expanded = isGroup3 ? _permute3WithDup(group) : _permute(group.split(''));
+        // 均分金额到每注
+        final perBetAmount = amount / expanded.length;
+        final perBetMult = perBetAmount / 2.0;  // 每注2元基础
+        final singleConfig = PlayTypes.getByCode('single')!;
+        for (final num in expanded) {
+          result.add(ParsedItem(
+            number: num,
+            playType: 'single',
+            playTypeName: '直选',
+            multiplier: perBetMult,  // 均分后的倍数
+            color: singleConfig.color,
+            baseAmount: 2.0,
+            isMultiplierCustomized: true,  // 标记倍数为自定义
+          ));
+        }
+      }
+      return result;
+    }
+
+    // 组选+倍数：每个号码按倍数展开为转圈直选
+    // 格式："123 234五组" → 5倍组选→全排列直选
+    if (code == 'zuxuan_mult') {
+      final parts = cleanNumbers.split('|');  // 拆分号码|倍数
+      if (parts.length < 2) return [];  // 格式不对则返回空
+      final nums = parts[0];  // 号码部分
+      final mult = double.tryParse(parts[1]) ?? 1;  // 倍数
+      final groups = _splitNumbersMulti(nums);
+      final result = <ParsedItem>[];
+      for (final group in groups) {
+        // 判断组六还是组三
+        final isGroup3 = _hasDuplicateDigit(group);
+        // 展开为全排列号码
+        final expanded = isGroup3 ? _permute3WithDup(group) : _permute(group.split(''));
+        // 总金额 = 倍数 × 2元(组选基础金额)，均分到每条直选
+        final totalAmount = mult * 2.0;
+        final perBetMult = totalAmount / (expanded.length * 2.0);
+        final singleConfig = PlayTypes.getByCode('single')!;
+        for (final num in expanded) {
+          result.add(ParsedItem(
+            number: num,
+            playType: 'single',
+            playTypeName: '直选',
+            multiplier: perBetMult,  // 均分后的倍数
+            color: singleConfig.color,
+            baseAmount: 2.0,
+            isMultiplierCustomized: true,  // 标记倍数为自定义
+          ));
+        }
+      }
+      return result;
+    }
+
+    // 直选+倍数：123 234五直 → 每个号码N倍直选
+    if (code == 'single_mult') {
+      final parts = cleanNumbers.split('|');  // 拆分号码|倍数
+      if (parts.length < 2) return [];  // 格式不对则返回空
+      final nums = parts[0];  // 号码部分
+      final mult = double.tryParse(parts[1]) ?? 1;  // 倍数
+      final groups = _splitNumbersMulti(nums);
+      final config = PlayTypes.getByCode('single')!;
+      // 每组号码生成1条直选记录
+      return groups.map((g) => ParsedItem(
+        number: g,
+        playType: 'single',
+        playTypeName: '直选',
+        multiplier: mult,
+        color: config.color,
+        baseAmount: config.baseAmount,
+      )).toList();
+    }
+
+    // 福/体前缀：递归识别剩余内容，并设置lotteryType
+    if (code.startsWith('lottery_')) {
+      // 从code中提取彩票类型（1=福彩,2=体彩）
+      final lotteryType = int.tryParse(code.substring(8)) ?? 1;
+      // 递归识别numbers部分
+      final innerMatch = _matchSpokenPrefix(numbers);
+      if (innerMatch != null) {
+        // 内部匹配成功，对结果设置lotteryType
+        final innerItems = _buildSpokenItems(innerMatch.$1, innerMatch.$2, defaultMultiplier);
+        for (final item in innerItems) {
+          item.lotteryType = lotteryType;  // 设置彩票类型
+        }
+        return innerItems;
+      }
+      // 无内部匹配，走默认直选逻辑
+      final groups = _splitNumbersMulti(numbers.replaceAll(_multiplierRegex, '').trim());
+      final mult = _extractMultiplier(numbers) ?? defaultMultiplier;
+      final config = PlayTypes.getByCode('single')!;
+      // 每组号码生成1条直选记录，带lotteryType
+      return groups.map((g) => ParsedItem(
+        number: g,
+        playType: 'single',
+        playTypeName: '直选',
+        multiplier: mult,
+        color: config.color,
+        baseAmount: config.baseAmount,
+        lotteryType: lotteryType,  // 设置彩票类型
+      )).toList();
+    }
+
+    // 多码+组三组六分别金额
+    // 格式："356789组三组六200" → 组三200米 + 组六200米
+    // 格式："0347组三50组六20" → 组三50米 + 组六20米
+    if (code == 'ncode_g3g6') {
+      final parts = cleanNumbers.split('|');  // 拆分数字|组三金额|组六金额
+      if (parts.length < 2) return [];  // 格式不对则返回空
+      final digits = parts[0];  // 多码数字
+      final g3AmountStr = parts.length > 1 ? parts[1] : '';  // 组三金额字符串
+      final g6AmountStr = parts.length > 2 ? parts[2] : '';  // 组六金额字符串
+      final g3Amount = g3AmountStr.isNotEmpty ? double.tryParse(g3AmountStr) ?? 0 : 0;  // 组三金额
+      final g6Amount = g6AmountStr.isNotEmpty ? double.tryParse(g6AmountStr) ?? 0 : 0;  // 组六金额
+
+      // 提取唯一数字并排序
+      final uniqueDigits = digits.split('').toSet().toList()..sort();
+      final count = uniqueDigits.length;  // 唯一数字个数
+      final result = <ParsedItem>[];
+
+      // 组三部分处理
+      if (g3Amount > 0 && count >= 2) {
+        // 根据码数确定玩法code（>=10用全包，否则用具体码数）
+        String g3Code = count >= 10 ? 'zq3_all' : 'zq3_$count';
+        final config = PlayTypes.getByCode(g3Code);
+        if (config != null) {
+          // 创建基础ParsedItem用于展开
+          final baseItem = ParsedItem(
+            number: uniqueDigits.join(),
+            playType: config.code,
+            playTypeName: config.name,
+            multiplier: 1.0,
+            color: config.color,
+            baseAmount: config.baseAmount,
+          );
+          // 展开为直选号码
+          final expanded = expandZqItem(baseItem);
+          // 均分金额到每注
+          final perBetMult = g3Amount / (expanded.length * 2.0);
+          for (final item in expanded) {
+            result.add(ParsedItem(
+              number: item.number,
+              playType: 'single',
+              playTypeName: '直选',
+              multiplier: perBetMult,
+              color: PlayTypes.getByCode('single')!.color,
+              baseAmount: 2.0,
+              isMultiplierCustomized: true,  // 标记倍数为自定义
+            ));
+          }
+        }
+      }
+
+      // 组六部分处理（g6Amount已由正则正确设置，包括同金额格式）
+      final actualG6Amount = g6Amount;  // 直接使用已解析的组六金额
+      if (actualG6Amount > 0 && count >= 3) {
+        // 根据码数确定玩法code
+        String g6Code = count >= 10 ? 'zq6_all' : 'zq6_$count';
+        final config = PlayTypes.getByCode(g6Code);
+        if (config != null) {
+          // 创建基础ParsedItem用于展开
+          final baseItem = ParsedItem(
+            number: uniqueDigits.join(),
+            playType: config.code,
+            playTypeName: config.name,
+            multiplier: 1.0,
+            color: config.color,
+            baseAmount: config.baseAmount,
+          );
+          // 展开为直选号码
+          final expanded = expandZqItem(baseItem);
+          // 均分金额到每注
+          final perBetMult = actualG6Amount / (expanded.length * 2.0);
+          for (final item in expanded) {
+            result.add(ParsedItem(
+              number: item.number,
+              playType: 'single',
+              playTypeName: '直选',
+              multiplier: perBetMult,
+              color: PlayTypes.getByCode('single')!.color,
+              baseAmount: 2.0,
+              isMultiplierCustomized: true,  // 标记倍数为自定义
+            ));
+          }
+        }
+      }
+
+      return result;
     }
 
     final config = PlayTypes.getByCode(code);
@@ -2094,5 +2500,106 @@ class BatchParser {
       }
     }
     return items;
+  }
+
+  // ==================== 新增方法（功能1~12扩展） ====================
+
+  /// 转圈直选组六展开：多组3位数分别组六全排列
+  /// 输入"123 234"，分别展开为6注直选（每组3位不同数字全排列）
+  static List<ParsedItem> _expandZq6Direct(String numbers, double multiplier) {
+    final groups = _splitNumbersMulti(numbers);  // 拆分多组数字
+    final singleConfig = PlayTypes.getByCode('single')!;
+    final result = <ParsedItem>[];
+    for (final group in groups) {
+      if (group.length != 3) continue;  // 只处理3位数
+      // 检查是否有重复数字（组六要求3位不同）
+      if (_hasDuplicateDigit(group)) continue;
+      final digits = group.split('');
+      // 全排列6注
+      for (final perm in _permute(digits)) {
+        result.add(ParsedItem(
+          number: perm,
+          playType: 'single',
+          playTypeName: '直选',
+          multiplier: multiplier,
+          color: singleConfig.color,
+          baseAmount: 2.0,  // 展开后每注2元
+        ));
+      }
+    }
+    return result;
+  }
+
+  /// 转圈直选组三展开：多组2位或3位数分别组三全排列
+  /// 输入"12 23"：2位数→展开为6注直选（对子a单b3排列 + 对子b单a3排列）
+  /// 输入"112 223"：3位数→去重全排列（如112→112,121,211）
+  static List<ParsedItem> _expandZq3Direct(String numbers, double multiplier) {
+    final groups = _splitNumbersMulti(numbers);  // 拆分多组数字
+    final singleConfig = PlayTypes.getByCode('single')!;
+    final result = <ParsedItem>[];
+    for (final group in groups) {
+      if (group.length == 3 && _hasDuplicateDigit(group)) {
+        // 3位数组三号码（如112）→去重全排列
+        final perms = _permute3WithDup(group);
+        for (final perm in perms) {
+          result.add(_makeSingleItem(perm, multiplier, singleConfig));
+        }
+        continue;  // 处理下一组
+      }
+      if (group.length < 2) continue;  // 至少2位数
+      final a = group[0];  // 第一个数字
+      final b = group[1];  // 第二个数字
+      // 对子a+单b: aab, aba, baa
+      result.addAll([
+        _makeSingleItem('$a$a$b', multiplier, singleConfig),
+        _makeSingleItem('$a$b$a', multiplier, singleConfig),
+        _makeSingleItem('$b$a$a', multiplier, singleConfig),
+      ]);
+      // 对子b+单a: bba, bab, abb
+      result.addAll([
+        _makeSingleItem('$b$b$a', multiplier, singleConfig),
+        _makeSingleItem('$b$a$b', multiplier, singleConfig),
+        _makeSingleItem('$a$b$b', multiplier, singleConfig),
+      ]);
+    }
+    return result;
+  }
+
+  /// 创建直选ParsedItem的辅助方法
+  static ParsedItem _makeSingleItem(String number, double multiplier, PlayTypeConfig config) {
+    return ParsedItem(
+      number: number,
+      playType: 'single',
+      playTypeName: '直选',
+      multiplier: multiplier,
+      color: config.color,
+      baseAmount: 2.0,  // 直选每注2元
+    );
+  }
+
+  /// 展开双飞：同时包含d1和d2的所有三位数直选
+  /// 遍历000~999，筛选同时包含两个指定数字的三位数
+  static List<String> _expandShuangFeiDigits(String d1, String d2) {
+    final result = <String>[];
+    for (var a = 0; a <= 9; a++) {       // 百位遍历0~9
+      for (var b = 0; b <= 9; b++) {     // 十位遍历0~9
+        for (var c = 0; c <= 9; c++) {   // 个位遍历0~9
+          final num = '$a$b$c';
+          // 筛选同时包含d1和d2的三位数
+          if (num.contains(d1) && num.contains(d2)) {
+            result.add(num);
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  /// 组三号码含重复数字时的全排列（去重）
+  /// 如"112" → 112, 121, 211（去重后的全排列）
+  static List<String> _permute3WithDup(String digits) {
+    // 先用_permute生成所有排列（可能含重复），再用toSet去重
+    final perms = _permute(digits.split(''));
+    return perms.toSet().toList();
   }
 }

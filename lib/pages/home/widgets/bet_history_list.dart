@@ -745,6 +745,16 @@ class _BetHistoryListState extends State<BetHistoryList> {
                     onPressed: () => _showBatchEditDialog(batchId, bets),
                     child: Text('编辑', style: TextStyle(fontSize: 11, color: AppColors.primary)),
                   ),
+                  // "改福/改体"按钮：根据当前批次彩票类型显示不同文字
+                  TextButton(
+                    // 点击时确认更改整个批次的彩票类型
+                    onPressed: () => _confirmChangeBatchLotteryType(bets),
+                    // 福彩3D显示"改体"，排列三显示"改福"
+                    child: Text(
+                      firstBet.lotteryType == 1 ? '改体' : '改福',
+                      style: TextStyle(fontSize: 11, color: AppColors.warning), // 使用警告色区分
+                    ),
+                  ),
                 ],
               ),
               Row(
@@ -755,6 +765,87 @@ class _BetHistoryListState extends State<BetHistoryList> {
                 ],
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 显示确认更改整批彩票类型的弹窗
+  /// [bets] 需要更改的批次内所有投注记录
+  void _confirmChangeBatchLotteryType(List<BetRecord> bets) {
+    if (bets.isEmpty) return; // 空列表直接返回
+    // 当前彩票类型
+    final currentType = bets.first.lotteryType;
+    // 目标彩票类型：福改体(1→2)，体改福(2→1)
+    final newLotteryType = currentType == 1 ? 2 : 1;
+    // 来源类型名称
+    final sourceName = currentType == 1 ? '福彩3D' : '排列三';
+    // 目标类型名称
+    final targetName = newLotteryType == 1 ? '福彩3D' : '排列三';
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('确认更改彩票类型'), // 弹窗标题
+        content: Text('确定将此批次 ${bets.length} 条记录从$sourceName改为$targetName吗？'), // 弹窗内容
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx), // 取消按钮：关闭弹窗
+            child: const Text('取消'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx); // 关闭确认弹窗
+              // 遍历批次中所有记录，逐条更新彩票类型
+              for (final bet in bets) {
+                if (bet.id != null) {
+                  // 调用BetProvider更新该记录的彩票类型
+                  await Provider.of<BetProvider>(context, listen: false)
+                      .updateBetLotteryType(bet.id!, newLotteryType);
+                }
+              }
+              if (mounted) {
+                ToastUtil.success(context, '已将${bets.length}条记录改为$targetName'); // 提示成功
+              }
+            },
+            child: const Text('确认更改'), // 确认按钮
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 显示确认更改单条记录彩票类型的弹窗
+  /// [bet] 需要更改的投注记录
+  /// [newLotteryType] 目标彩票类型（1=福彩3D, 2=排列三）
+  void _confirmChangeLotteryType(BetRecord bet, int newLotteryType) {
+    // 目标类型的名称，用于弹窗显示
+    final targetName = newLotteryType == 1 ? '福彩3D' : '排列三';
+    // 来源类型的名称，用于弹窗显示
+    final sourceName = bet.lotteryType == 1 ? '福彩3D' : '排列三';
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('确认更改彩票类型'), // 弹窗标题
+        content: Text('确定将 ${bet.number}(${bet.playTypeName}) 从$sourceName改为$targetName吗？'), // 弹窗内容
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx), // 取消按钮：关闭弹窗
+            child: const Text('取消'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx); // 关闭确认弹窗
+              if (bet.id != null) {
+                // 调用BetProvider更新该记录的彩票类型
+                await Provider.of<BetProvider>(context, listen: false)
+                    .updateBetLotteryType(bet.id!, newLotteryType);
+                if (mounted) {
+                  ToastUtil.success(context, '已改为$targetName'); // 提示成功
+                }
+              }
+            },
+            child: const Text('确认更改'), // 确认按钮
           ),
         ],
       ),

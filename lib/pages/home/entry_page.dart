@@ -279,8 +279,6 @@ class _EntryPageState extends State<EntryPage> {
                 ],
               ),
             ),
-            _buildLotterySwitcher(),
-            const SizedBox(height: 4),
             _buildTemplateBar(),
             const SizedBox(height: 4),
             PlayTypeChips(selectedPlayType: _selectedPlayType, onChanged: (code) {
@@ -297,6 +295,9 @@ class _EntryPageState extends State<EntryPage> {
               });
             }),
             RuleHintBox(playTypeCode: _selectedPlayType),
+            const SizedBox(height: 4),
+            // 福彩3D/排列三切换按钮，放在输入框正上方
+            _buildLotterySwitcher(),
             BatchInput(controller: _inputController, onChanged: _onInputChanged),
             const SizedBox(height: 4),
             _buildMultiplierSection(),

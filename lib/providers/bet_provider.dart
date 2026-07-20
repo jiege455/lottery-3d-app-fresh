@@ -173,6 +173,26 @@ class BetProvider with ChangeNotifier {
     }
   }
 
+  /// 更新指定投注记录的彩票类型（福改体/体改福）
+  /// [id] 投注记录ID
+  /// [newLotteryType] 新的彩票类型（1=福彩3D, 2=排列三）
+  Future<void> updateBetLotteryType(int id, int newLotteryType) async {
+    try {
+      await _db.updateLotteryType(id, newLotteryType); // 调用数据库更新彩票类型
+      final idx = _bets.indexWhere((b) => b.id == id); // 在内存列表中查找该记录的索引
+      if (idx >= 0) {
+        // 找到记录：更新内存中的lotteryType字段
+        _bets[idx] = _bets[idx].copyWith(lotteryType: newLotteryType);
+        notifyListeners(); // 通知UI刷新
+      } else {
+        // 未在内存中找到，重新从数据库加载全部记录
+        await loadBets();
+      }
+    } catch (e) {
+      print('BetProvider.updateBetLotteryType error: $e'); // 打印错误日志
+    }
+  }
+
   int get totalBets => _bets.length;
 
   int getBetCountByPlayType(String playType) {

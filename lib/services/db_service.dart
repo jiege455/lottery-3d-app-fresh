@@ -637,6 +637,24 @@ class DatabaseHelper {
     }
   }
 
+  /// 更新指定投注记录的彩票类型（福改体/体改福）
+  /// [id] 投注记录ID
+  /// [lotteryType] 新的彩票类型（1=福彩3D, 2=排列三）
+  Future<int> updateLotteryType(int id, int lotteryType) async {
+    try {
+      final db = await database; // 获取数据库实例
+      return await db.update(
+        'bet_records', // 操作投注记录表
+        {'lottery_type': lotteryType}, // 更新彩票类型字段
+        where: 'id = ?', // 按ID匹配
+        whereArgs: [id], // ID参数
+      );
+    } catch (e) {
+      print('updateLotteryType error: $e'); // 打印错误日志
+      return 0; // 返回0表示更新失败
+    }
+  }
+
   Future<int> deleteBetsByIds(List<int> ids) async {
     try {
       if (ids.isEmpty) return 0;
