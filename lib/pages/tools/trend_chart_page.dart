@@ -13,6 +13,7 @@ import 'package:screenshot/screenshot.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:gal/gal.dart';                              // 轻量级保存图片到相册（MediaStore API）
 import '../../core/theme/app_theme.dart';
 import '../../models/draw_record.dart';
 import '../../services/trend_service.dart';
@@ -26,36 +27,36 @@ import '../../widgets/toast.dart';
 // ====================================================================
 class TrendChartMetrics {
   // ---- 表头 ----
-  static const double headerHeight = 40.0;     // 表头行高（原32，加大更清晰）
-  static const double headerFontSize = 13.0;   // 表头字号（原10）
+  static const double headerHeight = 48.0;     // 表头行高（放大更清晰）
+  static const double headerFontSize = 15.0;   // 表头字号（放大更清晰）
 
   // ---- 数据行 ----
-  static const double rowHeight = 36.0;        // 数据行高（原28）
-  static const double dataFontSize = 13.0;     // 普通数据字号（原10）
-  static const double boldDataFontSize = 14.0; // 加粗数据字号（开奖号）
+  static const double rowHeight = 42.0;        // 数据行高（放大更清晰）
+  static const double dataFontSize = 15.0;     // 普通数据字号（放大更清晰）
+  static const double boldDataFontSize = 17.0; // 加粗数据字号（开奖号，放大更清晰）
 
   // ---- 走势单元格 ----
-  static const double cellWidth = 26.0;        // 每个数字格宽（原20）
-  static const double trendColWidth = 260.0;   // 走势列总宽 = cellWidth*10（原200）
-  static const double ballSize = 26.0;         // 命中圆球尺寸（原18）
-  static const double ballFontSize = 13.0;     // 圆球内数字字号（原10）
-  static const double missFontSize = 12.0;     // 遗漏数字字号（原9）
-  static const double groupHitFontSize = 14.0; // 组选命中字号
-  static const double groupMissFontSize = 12.0;// 组选未命中字号
+  static const double cellWidth = 30.0;        // 每个数字格宽（放大更清晰）
+  static const double trendColWidth = 300.0;   // 走势列总宽 = cellWidth*10（放大更清晰）
+  static const double ballSize = 30.0;         // 命中圆球尺寸（放大更清晰）
+  static const double ballFontSize = 15.0;     // 圆球内数字字号（放大更清晰）
+  static const double missFontSize = 14.0;     // 遗漏数字字号（放大更清晰）
+  static const double groupHitFontSize = 16.0; // 组选命中字号（放大更清晰）
+  static const double groupMissFontSize = 14.0;// 组选未命中字号（放大更清晰）
 
   // ---- 固定列宽 ----
-  static const double issueWidth = 56.0;       // 期号列宽（原48）
-  static const double numbersWidth = 60.0;     // 开奖号列宽（原52）
-  static const double sumValueWidth = 38.0;    // 和值/跨度值列宽（原32）
+  static const double issueWidth = 64.0;       // 期号列宽（放大更清晰）
+  static const double numbersWidth = 68.0;     // 开奖号列宽（放大更清晰）
+  static const double sumValueWidth = 44.0;    // 和值/跨度值列宽（放大更清晰）
 
   // ---- 统计行 ----
-  static const double statsFontSize = 12.0;    // 统计行字号（原9）
-  static const double statsTitleFontSize = 12.0;// 统计标题字号
+  static const double statsFontSize = 14.0;    // 统计行字号（放大更清晰）
+  static const double statsTitleFontSize = 14.0;// 统计标题字号（放大更清晰）
 
   // ---- 颜色透明度（提高后更清晰）----
-  static const int missAlpha = 200;            // 普通遗漏数字透明度（原120）
-  static const int missHighAlpha = 220;        // 高遗漏(>10)数字透明度（原180）
-  static const int groupMissAlpha = 180;       // 组选未命中透明度（原100）
+  static const int missAlpha = 220;            // 普通遗漏数字透明度（提高更清晰）
+  static const int missHighAlpha = 240;        // 高遗漏(>10)数字透明度（提高更清晰）
+  static const int groupMissAlpha = 200;       // 组选未命中透明度（提高更清晰）
 
   // ---- 整表总宽（= 各列宽之和，用于截图与连线定位）----
   // 期号 + 开奖号 + 组选 + 百位 + 十位 + 个位 + 和值 + 和尾 + 跨度 + 跨度走势
@@ -132,13 +133,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
   String get _lotteryName => _selectedLotteryType == 1 ? '福彩3D' : '排列三';
 
   // ====================================================================
-  // 保存走势图为图片到手机
-  // 修复方案：
-  // 1. 先请求存储权限（Android 9 及以下需要）
-  // 2. 优先保存到应用专属外部目录 getExternalStorageDirectory()（无需权限，文件管理器可见）
-  // 3. 尝试公共 Pictures 目录（需权限，老版本可用）
-  // 4. 回退到应用内部文档目录
-  // 5. 保存成功后弹出 SnackBar，并提供"分享"按钮兜底（用户可存到相册）
+  // 保存走势图为图片到手机相册
+  // 使用 gal 包通过 MediaStore API 直接写入相册，兼容 Android 10+ 分区存储
+  // 回退方案：gal 失败时保存到应用目录，并提供分享按钮兜底
   // ====================================================================
   Future<void> _saveChartAsImage() async {
     try {
@@ -151,54 +148,42 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         return;
       }
 
-      // 2. 生成文件名：走势图_福彩3D_时间戳.png
+      // 2. 优先使用 gal 包直接保存到相册（兼容 Android 10+ 分区存储）
+      bool savedToAlbum = false;
+      try {
+        await Gal.putImageBytes(imageBytes);  // 通过 MediaStore API 写入相册
+        savedToAlbum = true;
+      } catch (e) {
+        // gal 保存失败（可能权限不足），继续尝试回退方案
+        debugPrint('[TrendChart] gal保存失败: $e');
+      }
+
+      if (savedToAlbum && mounted) {
+        // 保存到相册成功，直接提示
+        ToastUtil.success(context, '已保存到相册');
+        return;
+      }
+
+      // 3. gal 失败时回退：保存到应用专属外部目录
       final fileName = '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}.png';
+      String? savedPath;
 
-      String? savedPath; // 最终保存路径
-
-      // 3. 优先尝试保存到"应用专属外部存储目录"
-      //    该目录无需任何权限，Android 各版本均可写入，且用户可通过文件管理器查看
-      //    路径示例：/storage/emulated/0/Android/data/<包名>/files/走势图/
       try {
         final externalDir = await getExternalStorageDirectory();
         if (externalDir != null) {
           final appDir = Directory('${externalDir.path}/走势图');
           if (!await appDir.exists()) {
-            await appDir.create(recursive: true); // 目录不存在则递归创建
+            await appDir.create(recursive: true);  // 目录不存在则递归创建
           }
           final file = File('${appDir.path}/$fileName');
-          await file.writeAsBytes(imageBytes);   // 写入图片字节
+          await file.writeAsBytes(imageBytes);     // 写入图片字节
           savedPath = file.path;
         }
       } catch (e) {
-        // 应用专属目录写入失败，继续尝试其他方式
         debugPrint('[TrendChart] 应用专属目录保存失败: $e');
       }
 
-      // 4. 尝试保存到公共 Pictures 目录（相册可直接看到）
-      //    Android 10+ 分区存储限制下，需先请求权限；老版本可直接写
-      if (savedPath == null && Platform.isAndroid) {
-        // 请求存储权限（permission_handler 已在依赖中）
-        // Android 13+ 使用 READ_MEDIA_IMAGES，10-12 用 WRITE_EXTERNAL_STORAGE
-        Permission permission = Permission.storage;
-        final status = await permission.request();
-        if (status.isGranted || status.isLimited) {
-          try {
-            final publicDir = Directory('/storage/emulated/0/Pictures/走势图');
-            if (!await publicDir.exists()) {
-              await publicDir.create(recursive: true);
-            }
-            final file = File('${publicDir.path}/$fileName');
-            await file.writeAsBytes(imageBytes);
-            savedPath = file.path;
-          } catch (e) {
-            // 公共目录写入失败（分区存储限制），继续回退
-            debugPrint('[TrendChart] 公共目录保存失败: $e');
-          }
-        }
-      }
-
-      // 5. 最终回退：保存到应用内部文档目录（一定可写，但用户不易找到）
+      // 4. 最终回退：保存到应用内部文档目录
       if (savedPath == null) {
         final directory = await getApplicationDocumentsDirectory();
         final picturesDir = Directory('${directory.path}/走势图');
@@ -210,20 +195,12 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         savedPath = file.path;
       }
 
-      // 6. 弹出保存成功提示，并提供"分享"按钮（用户可借此保存到相册）
+      // 5. 弹出提示，并提供"分享"按钮（用户可借此存到相册）
       if (mounted) {
-        final isPublic = savedPath!.contains('Pictures/走势图') &&
-            !savedPath.contains('Android/data');
-        ToastUtil.success(
-          context,
-          isPublic
-              ? '已保存到相册 Pictures/走势图/$fileName'
-              : '已保存到：$savedPath\n(可通过文件管理器查看，或点击分享存到相册)',
-        );
-        // 延迟弹出分享选项，让用户先看到成功提示
+        ToastUtil.success(context, '已保存，可点击分享存到相册');
         Future.delayed(const Duration(milliseconds: 800), () {
           if (mounted) {
-            _showShareDialog(savedPath!);
+            _showShareDialog(savedPath!);  // 弹出分享选项兜底
           }
         });
       }
@@ -317,7 +294,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
                       child: Text(
                         '$_lotteryName 开奖号走势图',
                         style: const TextStyle(
-                          fontSize: 20,                    // 截图标题字号加大
+                          fontSize: 24,                    // 截图标题字号加大更清晰
                           fontWeight: FontWeight.bold,
                           color: Colors.red,
                         ),
@@ -343,7 +320,7 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           ),
         ),
         delay: const Duration(milliseconds: 500),           // 等待渲染完成
-        pixelRatio: 3.0,                                   // 像素比提高到3.0（原2.0），截图更清晰
+        pixelRatio: 4.0,                                   // 像素比4.0，截图超高清
         targetSize: Size(tableWidth, contentHeight),
       );
 

@@ -26,6 +26,7 @@ dependencies:
   fl_chart: ^0.68.0
   screenshot: ^3.0.0
   permission_handler: ^11.0.1
+  gal: ^2.2.0                                    # 轻量级保存图片到相册（使用MediaStore API）
 
 dev_dependencies:
   flutter_test:
