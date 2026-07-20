@@ -13,7 +13,7 @@ import 'package:screenshot/screenshot.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:gal/gal.dart';                              // 轻量级保存图片到相册（MediaStore API）
+import 'package:image_gallery_saver/image_gallery_saver.dart'; // 保存图片到相册
 import '../../core/theme/app_theme.dart';
 import '../../models/draw_record.dart';
 import '../../services/trend_service.dart';
@@ -134,8 +134,8 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
 
   // ====================================================================
   // 保存走势图为图片到手机相册
-  // 使用 gal 包通过 MediaStore API 直接写入相册，兼容 Android 10+ 分区存储
-  // 回退方案：gal 失败时保存到应用目录，并提供分享按钮兜底
+  // 使用 image_gallery_saver 包直接写入相册，兼容 Android 10+ 分区存储
+  // 回退方案：保存失败时保存到应用目录，并提供分享按钮兜底
   // ====================================================================
   Future<void> _saveChartAsImage() async {
     try {
@@ -148,61 +148,44 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         return;
       }
 
-      // 2. 优先使用 gal 包直接保存到相册（兼容 Android 10+ 分区存储）
+      // 2. 使用 image_gallery_saver 保存到相册
       bool savedToAlbum = false;
       try {
-        await Gal.putImageBytes(imageBytes);  // 通过 MediaStore API 写入相册
-        savedToAlbum = true;
+        final result = await ImageGallerySaver.saveImage(
+          imageBytes,
+          quality: 100,                        // 最高质量
+          name: '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}',
+        );
+        // result 可能是 bool 或 Map，判断是否成功
+        if (result is Map && result['isSuccess'] == true) {
+          savedToAlbum = true;
+        } else if (result is bool && result) {
+          savedToAlbum = true;
+        }
       } catch (e) {
-        // gal 保存失败（可能权限不足），继续尝试回退方案
-        debugPrint('[TrendChart] gal保存失败: $e');
+        debugPrint('[TrendChart] image_gallery_saver保存失败: $e');
       }
 
       if (savedToAlbum && mounted) {
-        // 保存到相册成功，直接提示
+        // 保存到相册成功
         ToastUtil.success(context, '已保存到相册');
         return;
       }
 
-      // 3. gal 失败时回退：保存到应用专属外部目录
+      // 3. 保存失败回退：保存到临时目录并通过分享功能让用户保存
+      final directory = await getTemporaryDirectory();
       final fileName = '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}.png';
-      String? savedPath;
+      final filePath = '${directory.path}/$fileName';
+      final file = File(filePath);
+      await file.writeAsBytes(imageBytes);
 
-      try {
-        final externalDir = await getExternalStorageDirectory();
-        if (externalDir != null) {
-          final appDir = Directory('${externalDir.path}/走势图');
-          if (!await appDir.exists()) {
-            await appDir.create(recursive: true);  // 目录不存在则递归创建
-          }
-          final file = File('${appDir.path}/$fileName');
-          await file.writeAsBytes(imageBytes);     // 写入图片字节
-          savedPath = file.path;
-        }
-      } catch (e) {
-        debugPrint('[TrendChart] 应用专属目录保存失败: $e');
-      }
-
-      // 4. 最终回退：保存到应用内部文档目录
-      if (savedPath == null) {
-        final directory = await getApplicationDocumentsDirectory();
-        final picturesDir = Directory('${directory.path}/走势图');
-        if (!await picturesDir.exists()) {
-          await picturesDir.create(recursive: true);
-        }
-        final file = File('${picturesDir.path}/$fileName');
-        await file.writeAsBytes(imageBytes);
-        savedPath = file.path;
-      }
-
-      // 5. 弹出提示，并提供"分享"按钮（用户可借此存到相册）
       if (mounted) {
-        ToastUtil.success(context, '已保存，可点击分享存到相册');
-        Future.delayed(const Duration(milliseconds: 800), () {
-          if (mounted) {
-            _showShareDialog(savedPath!);  // 弹出分享选项兜底
-          }
-        });
+        ToastUtil.success(context, '正在打开分享，请选择保存到相册');
+        // 直接调用系统分享，用户可选择"保存到相册"等选项
+        await Share.shareXFiles(
+          [XFile(filePath)],
+          text: '$_lotteryName 走势图（最近$_periodCount期）',
+        );
       }
     } catch (e) {
       if (mounted) {
