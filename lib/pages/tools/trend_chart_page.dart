@@ -13,7 +13,6 @@ import 'package:screenshot/screenshot.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:image_gallery_saver/image_gallery_saver.dart'; // 保存图片到相册
 import '../../core/theme/app_theme.dart';
 import '../../models/draw_record.dart';
 import '../../services/trend_service.dart';
@@ -133,9 +132,9 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
   String get _lotteryName => _selectedLotteryType == 1 ? '福彩3D' : '排列三';
 
   // ====================================================================
-  // 保存走势图为图片到手机相册
-  // 使用 image_gallery_saver 包直接写入相册，兼容 Android 10+ 分区存储
-  // 回退方案：保存失败时保存到应用目录，并提供分享按钮兜底
+  // 保存走势图为图片到手机
+  // 策略：先尝试保存到公共Pictures目录（需权限），成功则直接提示
+  // 失败则保存到临时目录并通过系统分享功能让用户选择保存到相册
   // ====================================================================
   Future<void> _saveChartAsImage() async {
     try {
@@ -148,43 +147,59 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
         return;
       }
 
-      // 2. 使用 image_gallery_saver 保存到相册
+      // 2. 生成文件名
+      final fileName = '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}.png';
+
+      // 3. 先尝试请求存储权限，然后保存到公共Pictures目录
       bool savedToAlbum = false;
-      try {
-        final result = await ImageGallerySaver.saveImage(
-          imageBytes,
-          quality: 100,                        // 最高质量
-          name: '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}',
-        );
-        // result 可能是 bool 或 Map，判断是否成功
-        if (result is Map && result['isSuccess'] == true) {
-          savedToAlbum = true;
-        } else if (result is bool && result) {
-          savedToAlbum = true;
+      if (Platform.isAndroid) {
+        // 请求存储权限
+        Permission permission = Permission.storage;
+        final status = await permission.request();
+        if (status.isGranted || status.isLimited) {
+          try {
+            final publicDir = Directory('/storage/emulated/0/Pictures/走势图');
+            if (!await publicDir.exists()) {
+              await publicDir.create(recursive: true);  // 创建目录
+            }
+            final file = File('${publicDir.path}/$fileName');
+            await file.writeAsBytes(imageBytes);        // 写入图片字节
+            savedToAlbum = true;
+          } catch (e) {
+            // Android 10+ 分区存储限制，直接写公共目录会失败
+            debugPrint('[TrendChart] 公共目录保存失败: $e');
+          }
         }
-      } catch (e) {
-        debugPrint('[TrendChart] image_gallery_saver保存失败: $e');
       }
 
       if (savedToAlbum && mounted) {
-        // 保存到相册成功
-        ToastUtil.success(context, '已保存到相册');
+        ToastUtil.success(context, '已保存到相册 Pictures/走势图');
         return;
       }
 
-      // 3. 保存失败回退：保存到临时目录并通过分享功能让用户保存
+      // 4. 公共目录保存失败，保存到临时目录并通过系统分享
+      //    用户可通过分享界面选择"保存到相册"、"保存到文件"等选项
       final directory = await getTemporaryDirectory();
-      final fileName = '走势图_${_lotteryName}_${DateTime.now().millisecondsSinceEpoch}.png';
       final filePath = '${directory.path}/$fileName';
       final file = File(filePath);
       await file.writeAsBytes(imageBytes);
 
       if (mounted) {
-        ToastUtil.success(context, '正在打开分享，请选择保存到相册');
-        // 直接调用系统分享，用户可选择"保存到相册"等选项
-        await Share.shareXFiles(
-          [XFile(filePath)],
-          text: '$_lotteryName 走势图（最近$_periodCount期）',
+        // 先提示用户
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('已生成走势图，请通过分享保存到相册'),
+            duration: const Duration(seconds: 2),
+            action: SnackBarAction(
+              label: '分享/保存',
+              onPressed: () async {
+                await Share.shareXFiles(
+                  [XFile(filePath)],
+                  text: '$_lotteryName 走势图（最近$_periodCount期）',
+                );
+              },
+            ),
+          ),
         );
       }
     } catch (e) {
