@@ -2610,8 +2610,9 @@ class BatchParser {
     final digits = parts[0];  // 多码数字
     final g3AmountStr = parts.length > 1 ? parts[1] : '';
     final g6AmountStr = parts.length > 2 ? parts[2] : '';
-    final g3Amount = g3AmountStr.isNotEmpty ? double.tryParse(g3AmountStr) ?? 0 : 0;
-    final g6Amount = g6AmountStr.isNotEmpty ? double.tryParse(g6AmountStr) ?? 0 : 0;
+    // 显式声明为double类型，避免类型推断为num导致编译错误
+    final double g3Amount = g3AmountStr.isNotEmpty ? double.tryParse(g3AmountStr) ?? 0.0 : 0.0;
+    final double g6Amount = g6AmountStr.isNotEmpty ? double.tryParse(g6AmountStr) ?? 0.0 : 0.0;
 
     // 提取唯一数字并排序
     final uniqueDigits = digits.split('').toSet().toList()..sort();
