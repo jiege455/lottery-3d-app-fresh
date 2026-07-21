@@ -134,7 +134,7 @@ class BatchParser {
   static final RegExp _shuangFeiRegex = RegExp(r'^双飞\s*(\d{2})\s*([*×xX]?\d*\.?\d*)\s*(米|元)?$');
 
   // 双飞多组：匹配"双飞12 23 34"或"双飞12*5 23"（多组2位数）
-  static final RegExp _shuangFeiMultiRegex = RegExp(r'^双飞\s+(.+)$');
+  static final RegExp _shuangFeiMultiRegex = RegExp(r'^双飞\s*(\d.*)$');
 
   static final RegExp _zhuanQuanRegex = RegExp(r'^(\d{2,9})\s*转圈组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(倍|米|元)?$');
 
@@ -250,8 +250,10 @@ class BatchParser {
     return line;
   }
 
-  static String _preprocessInput(String input) {
-    // Clean PaddleOCR Markdown artifacts: backticks, ## headings, **bold**, *italic*
+  // 全局清洗：去除 OCR/markdown/HTML 噪声、slang 换算（米→元 等）。
+  // 不做逐字中文字过滤，供"口语前缀识别"在 _filterUnrecognizedChinese 之前吃到完整文本
+  // （使"123 112五组"、"123 112五直"等"数字+中文倍数+组选/直选"格式不被误删）。
+  static String _cleanGlobal(String input) {
     var text = ChineseSlangPreprocessor.translate(input);
     text = OcrService.cleanOcrText(text);
     text = text.replaceAll('`', '');
@@ -265,20 +267,40 @@ class BatchParser {
     text = text.replaceAll('&gt;', '>');
     text = text.replaceAll('&quot;', '"');
     text = text.replaceAll('&#\d+;', ' ');
-    final lines = text.split('\n');
+    return text;
+  }
+
+  // 单行"福/体/排列三"前缀处理（清洗与过滤两路共用）
+  static String _cleanLinePrefix(String line) {
+    var stripped = line.trim();
+    // 保留"福"/"体"字符作为彩票类型标记，去掉"彩"和冒号
+    stripped = stripped.replaceFirst(RegExp(r'^(福)(彩)?[:：]\s*'), r'$1 ');  // 福:或福彩: → 福
+    stripped = stripped.replaceFirst(RegExp(r'^(体)(彩)?[:：]\s*'), r'$1 ');  // 体:或体彩: → 体
+    // 排列三前缀仍然去掉（排列三不做彩票类型标记）
+    stripped = stripped.replaceFirst(RegExp(r'^排列三[:：]\s*'), '');
+    return stripped;
+  }
+
+  // 完整预处理：先清洗再做逐字中文字过滤，用于普通 _parseLine 兜底路径
+  static String _preprocessInput(String input) {
+    final cleaned = _cleanGlobal(input);
+    final lines = cleaned.split('\n');
     final processedLines = <String>[];
     for (final line in lines) {
-      var stripped = line.trim();
-      // 保留"福"/"体"字符作为彩票类型标记，去掉"彩"和冒号
-      stripped = stripped.replaceFirst(RegExp(r'^(福)(彩)?[:：]\s*'), r'$1 ');  // 福:或福彩: → 福
-      stripped = stripped.replaceFirst(RegExp(r'^(体)(彩)?[:：]\s*'), r'$1 ');  // 体:或体彩: → 体
-      // 排列三前缀仍然去掉（排列三不做彩票类型标记）
-      stripped = stripped.replaceFirst(RegExp(r'^排列三[:：]\s*'), '');
+      final stripped = _cleanLinePrefix(line);
       var processed = _filterUnrecognizedChinese(stripped);
       processed = _ensurePrefixColon(processed);
       processedLines.add(processed);
     }
     return processedLines.join('\n');
+  }
+
+  // 仅清洗（不做逐字过滤）：供口语前缀识别在过滤前使用，
+  // 保留"五组/五直"等中文倍数后缀，使口语正则能看到完整文本。
+  static String _cleanOnlyInput(String input) {
+    final cleaned = _cleanGlobal(input);
+    final lines = cleaned.split('\n');
+    return lines.map(_cleanLinePrefix).join('\n');
   }
 
   static bool _isPosCompositeFormat(String line) {
@@ -666,33 +688,36 @@ class BatchParser {
           sharedAmount = effectiveMult * 10.0;  // 双飞默认10元1倍
         }
 
-        // 拆分多组2位数
-        final groups = _splitNumbersMulti(cleanContent);
-        for (final group in groups) {
-          if (group.length != 2) continue;  // 只处理2位数
-          final d1 = group[0];  // 第一个数字
-          final d2 = group[1];  // 第二个数字
-          // 展开为同时包含d1和d2的所有三位数直选
-          final expanded = _expandShuangFeiDigits(d1, d2);
-          final singleConfig = PlayTypes.getByCode('single')!;
-          // 赔率换算：等效直选每注倍数 = 投入金额 × 双飞1元赔率 / 直选1元赔率 / 2元
-          // 双飞对子（如22）用 shuangfei_g3 赔率(30)，双飞组六（如12、23）用 shuangfei_g6 赔率(16.5)
-          final shuangFeiType = (d1 == d2) ? 'shuangfei_g3' : 'shuangfei_g6';
-          final perBetMult = _convertToSingleMult(shuangFeiType, sharedAmount!);
-          for (final num in expanded) {
-            results.add(ParsedItem(
-              number: num,
-              playType: 'single',
-              playTypeName: '直选',
-              multiplier: perBetMult,  // 赔率换算后的每注倍数（与展开注数无关）
-              color: singleConfig.color,
-              baseAmount: 2.0,
-              isMultiplierCustomized: true,  // 标记倍数为自定义
-            ));
+        // 拆分多组2位数，仅保留有效的2位组
+        final groups = _splitNumbersMulti(cleanContent).where((g) => g.length == 2).toList();
+        // 只有≥2组2位数才按"多组双飞"展开；单组(如"双飞12 10米")落入下方单组逻辑
+        if (groups.length >= 2) {
+          for (final group in groups) {
+            final d1 = group[0];  // 第一个数字
+            final d2 = group[1];  // 第二个数字
+            // 展开为同时包含d1和d2的所有三位数直选
+            final expanded = _expandShuangFeiDigits(d1, d2);
+            final singleConfig = PlayTypes.getByCode('single')!;
+            // 赔率换算：等效直选每注倍数 = 投入金额 × 双飞1元赔率 / 直选1元赔率 / 2元
+            // 双飞对子（如22）用 shuangfei_g3 赔率(30)，双飞组六（如12、23）用 shuangfei_g6 赔率(16.5)
+            final shuangFeiType = (d1 == d2) ? 'shuangfei_g3' : 'shuangfei_g6';
+            final perBetMult = _convertToSingleMult(shuangFeiType, sharedAmount!);
+            for (final num in expanded) {
+              results.add(ParsedItem(
+                number: num,
+                playType: 'single',
+                playTypeName: '直选',
+                multiplier: perBetMult,  // 赔率换算后的每注倍数（与展开注数无关）
+                color: singleConfig.color,
+                baseAmount: 2.0,
+                isMultiplierCustomized: true,  // 标记倍数为自定义
+              ));
+            }
           }
+          hasShuangFei = true;
+          continue;
         }
-        hasShuangFei = true;
-        continue;
+        // 不足2组（单组带金额如"双飞12 10米"）→ 落入下方单组逻辑
       }
 
       // 保留原有单组双飞匹配逻辑
@@ -1252,6 +1277,11 @@ class BatchParser {
       if (customResult != null && customResult.isNotEmpty) return customResult;
     }
 
+    // 双飞识别（单组/多组各金额）——需用原始行匹配"双飞"前缀，
+    // 必须放在 _preprocessInput 切碎文本的逻辑（口语化前缀）之前
+    final shuangFeiResult = _tryParseShuangFei(input, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
+    if (shuangFeiResult != null) return shuangFeiResult;
+
     // 多行多码组三/组六金额输入识别（每行格式：号码组六[金额]组三[金额]）
     final multiLineG3G6Result = _tryParseMultiLineNCodeG3G6(input, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
     if (multiLineG3G6Result != null) return multiLineG3G6Result;
@@ -1263,9 +1293,6 @@ class BatchParser {
 
     final multiLinePosResult = _tryParseMultiLinePosition(input, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
     if (multiLinePosResult != null) return multiLinePosResult;
-
-    final shuangFeiResult = _tryParseShuangFei(input, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
-    if (shuangFeiResult != null) return shuangFeiResult;
 
     final zhuanQuanResult = _tryParseZhuanQuan(input, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
     if (zhuanQuanResult != null) return zhuanQuanResult;
@@ -1657,11 +1684,8 @@ class BatchParser {
     if (RegExp(r'^\d{2}[\*\-]$').hasMatch(clean) || RegExp(r'^[\*\-]\d{2}$').hasMatch(clean) || RegExp(r'^\d[\*\-]\d$').hasMatch(clean)) return 'pos2';
     final spanMatch = RegExp(r'^(\d)跨').firstMatch(clean);
     if (spanMatch != null) return 'span${spanMatch.group(1)}';
-    if (RegExp(r'^\d{3},\d{3}$').hasMatch(clean)) {
-      final parts = clean.split(',');
-      final hasPair = _hasDuplicateDigit(parts[0]) || _hasDuplicateDigit(parts[1]);
-      return hasPair ? 'shuangfei_g3' : 'shuangfei_g6';
-    }
+    // 已删除"三位数双飞"规则（^\d{3},\d{3}$）：双飞本质是两位数，
+    // 该规则会把正常的两注号码(如358,467)误判为双飞
     if (RegExp(r'^\d{3}$').hasMatch(clean)) return _hasDuplicateDigit(clean) ? 'group3' : 'group6';
     final numVal = int.tryParse(clean);
     if (numVal != null && numVal >= 0 && numVal <= 27) return 'sum_$numVal';
@@ -2051,7 +2075,8 @@ class BatchParser {
   /// 统一口语化前缀识别入口
   /// 优先于现有 _detectPrefix 调用
   static List<ParsedItem>? _tryParseSpokenPrefix(String input, {String? forcePlayType, double defaultMultiplier = 1.0}) {
-    final preprocessed = _preprocessInput(input);
+    // 方案B：口语前缀识别在逐字过滤之前运行（_cleanOnlyInput 保留"五组/五直"等中文倍数后缀）
+    final preprocessed = _cleanOnlyInput(input);
     if (preprocessed.trim().isEmpty) return null;
 
     final lines = preprocessed.split('\n').where((l) => l.trim().isNotEmpty).toList();
@@ -2065,8 +2090,8 @@ class BatchParser {
       final match = _matchSpokenPrefix(trimmed);
 
       if (match == null) {
-        // 未匹配口语前缀，交给现有逻辑处理
-        final items = _parseLine(trimmed, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
+        // 未匹配口语前缀，交给现有逻辑处理（兜底仍走过滤路径，确保噪声被清掉）
+        final items = _parseLine(_preprocessInput(trimmed), forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
         allResults.addAll(items);
         continue;
       }
@@ -2077,8 +2102,8 @@ class BatchParser {
         allResults.addAll(parsed);
         hasMatched = true;
       } else {
-        // 匹配到前缀但数字解析失败，回退到现有逻辑
-        final items = _parseLine(trimmed, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
+        // 匹配到前缀但数字解析失败，回退到现有逻辑（兜底仍走过滤路径）
+        final items = _parseLine(_preprocessInput(trimmed), forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
         allResults.addAll(items);
       }
     }
@@ -2575,14 +2600,24 @@ class BatchParser {
   /// 遍历000~999，筛选同时包含两个指定数字的三位数
   static List<String> _expandShuangFeiDigits(String d1, String d2) {
     final result = <String>[];
-    for (var a = 0; a <= 9; a++) {       // 百位遍历0~9
-      for (var b = 0; b <= 9; b++) {     // 十位遍历0~9
-        for (var c = 0; c <= 9; c++) {   // 个位遍历0~9
+    if (d1 == d2) {
+      // 双飞对子（如22）：展开为含该对子的组三号码（d1d1X、d1Xd1、Xd1d1，X≠d1），共27注
+      final d = d1;
+      for (var x = 0; x <= 9; x++) {
+        if (x == int.parse(d)) continue;
+        result.add('$d$d$x');
+        result.add('$d$x$d');
+        result.add('$x$d$d');
+      }
+      return result;
+    }
+    // 双飞组六（如12）：展开为同时包含d1、d2且三位互不相同的直选号码（组六），共48注
+    for (var a = 0; a <= 9; a++) {
+      for (var b = 0; b <= 9; b++) {
+        for (var c = 0; c <= 9; c++) {
+          if (a == b || b == c || a == c) continue; // 仅组六（三位互异）
           final num = '$a$b$c';
-          // 筛选同时包含d1和d2的三位数
-          if (num.contains(d1) && num.contains(d2)) {
-            result.add(num);
-          }
+          if (num.contains(d1) && num.contains(d2)) result.add(num);
         }
       }
     }
