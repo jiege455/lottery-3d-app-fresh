@@ -30,6 +30,57 @@ class BatchParser {
   static const int previewMax = 50;
   static const Set<String> separators = {',', ';', '\t', '，', '；', '、', '|'};
 
+  // 全局赔率表：playTypeCode → 1元赔率（用于赔率换算）
+  // 调用方在使用parse()前应先调用setOddsMap()设置当前玩法的赔率
+  static Map<String, double> _oddsMap = {};
+  // 全局本金表：playTypeCode → 本金（2或10）
+  static Map<String, double> _baseAmountMap = {};
+  // 直选1元赔率（默认925）
+  static double _singleOddsPerYuan = 925.0;
+
+  /// 设置当前玩法的赔率和本金数据
+  /// [oddsMap] playTypeCode → 1元赔率（如组三=305, 组六=152.5, 双飞=16.5）
+  /// [baseAmountMap] playTypeCode → 本金（2或10）
+  /// [singleOddsPerYuan] 直选1元赔率（默认925）
+  static void setOddsMap({
+    required Map<String, double> oddsMap,
+    required Map<String, double> baseAmountMap,
+    double singleOddsPerYuan = 925.0,
+  }) {
+    _oddsMap = oddsMap;
+    _baseAmountMap = baseAmountMap;
+    _singleOddsPerYuan = singleOddsPerYuan;
+  }
+
+  /// 获取玩法的1元赔率（无配置时返回0）
+  static double _getPlayOddsPerYuan(String playTypeCode) {
+    return _oddsMap[playTypeCode] ?? 0.0;
+  }
+
+  /// 获取玩法的本金（无配置时返回2）
+  static double _getBaseAmount(String playTypeCode) {
+    return _baseAmountMap[playTypeCode] ?? 2.0;
+  }
+
+  /// 赔率换算：把"投入金额"换算为"等效直选每注倍数"
+  /// 公式：等效直选每注金额 = 投入金额 × 玩法1元赔率 / 直选1元赔率
+  ///      等效直选每注倍数 = 等效直选每注金额 / 直选本金(2元)
+  /// 转圈/沾边类不换算，直接返回原倍数
+  static double _convertToSingleMult(String playTypeCode, double totalAmount) {
+    // 转圈/沾边类不换算
+    if (playTypeCode.startsWith('zq') || playTypeCode.startsWith('zbl')) {
+      return totalAmount / 2.0;  // 直接转倍数
+    }
+    final playOdds = _getPlayOddsPerYuan(playTypeCode);
+    if (playOdds == 0) {
+      return totalAmount / 2.0;  // 无赔率数据时按金额/2转倍数
+    }
+    // 等效直选每注金额
+    final perBetAmount = totalAmount * playOdds / _singleOddsPerYuan;
+    // 等效直选每注倍数（直选每注2元）
+    return perBetAmount / 2.0;
+  }
+
   static String _normalizeSeparators(String text) {
     var result = text;
     for (final sep in separators) {
@@ -590,15 +641,30 @@ class BatchParser {
     for (final line in lines) {
       final trimmed = line.trim();
 
-      // 优先尝试匹配双飞多组格式（"双飞12 23 34"）
+      // 优先尝试匹配双飞多组格式（"双飞12 23 34" 或 "双飞12 22 23各50米"）
       final multiMatch = _shuangFeiMultiRegex.firstMatch(trimmed);
       if (multiMatch != null) {
         final content = multiMatch.group(1)!.trim();  // 提取双飞后面的全部内容
-        // 提取倍数后缀
-        final mult = _extractMultiplier(content);
-        // 去掉倍数后缀得到纯数字内容
-        final cleanContent = content.replaceAll(_multiplierRegex, '').trim();
-        final effectiveMult = mult ?? defaultMultiplier;
+
+        // 先尝试匹配"各[金额]米/元/块"金额后缀（多组共享同一个金额）
+        // 如 "12 22 23各50米" → amount=50
+        final amountSuffixMatch = RegExp(r'(?:各)?\s*(\d+(?:\.\d+)?)\s*(米|元|块)\s*$').firstMatch(content);
+        double? sharedAmount;
+        String cleanContent = content;
+        if (amountSuffixMatch != null) {
+          sharedAmount = double.tryParse(amountSuffixMatch.group(1)!);
+          // 去掉金额后缀得到纯数字内容
+          cleanContent = content.substring(0, amountSuffixMatch.start).trim();
+        }
+
+        // 如果没有"各金额"后缀，尝试提取倍数后缀
+        if (sharedAmount == null) {
+          final mult = _extractMultiplier(cleanContent);
+          // 去掉倍数后缀得到纯数字内容
+          cleanContent = cleanContent.replaceAll(_multiplierRegex, '').trim();
+          final effectiveMult = mult ?? defaultMultiplier;
+          sharedAmount = effectiveMult * 10.0;  // 双飞默认10元1倍
+        }
 
         // 拆分多组2位数
         final groups = _splitNumbersMulti(cleanContent);
@@ -609,15 +675,16 @@ class BatchParser {
           // 展开为同时包含d1和d2的所有三位数直选
           final expanded = _expandShuangFeiDigits(d1, d2);
           final singleConfig = PlayTypes.getByCode('single')!;
-          // 均分金额：总金额 = effectiveMult * 10元（双飞默认10元），每注金额 = 总金额 / 注数
-          final totalAmount = effectiveMult * 10.0;
-          final perBetMult = totalAmount / (expanded.length * 2.0);
+          // 赔率换算：等效直选每注倍数 = 投入金额 × 双飞1元赔率 / 直选1元赔率 / 2元
+          // 双飞对子（如22）用 shuangfei_g3 赔率(30)，双飞组六（如12、23）用 shuangfei_g6 赔率(16.5)
+          final shuangFeiType = (d1 == d2) ? 'shuangfei_g3' : 'shuangfei_g6';
+          final perBetMult = _convertToSingleMult(shuangFeiType, sharedAmount!);
           for (final num in expanded) {
             results.add(ParsedItem(
               number: num,
               playType: 'single',
               playTypeName: '直选',
-              multiplier: perBetMult,
+              multiplier: perBetMult,  // 赔率换算后的每注倍数（与展开注数无关）
               color: singleConfig.color,
               baseAmount: 2.0,
               isMultiplierCustomized: true,  // 标记倍数为自定义
@@ -1807,8 +1874,9 @@ class BatchParser {
       return ('zuxuan_amount', '${zuXuanMatch.group(1)}|${zuXuanMatch.group(2)}|${zuXuanMatch.group(3) ?? '元'}');
     }
 
-    // 倍数组选："123 234五组" 或 "123 234各五组" 或 "123 234五组选"
-    final zuXuanMultMatch = RegExp(r'^(\d[\d\s,，、]*)\s*各?\s*([一二两三四五六七八九十\d]+)\s*组选?\s*$').firstMatch(line.trim());
+    // 倍数组选："123 234五组" / "123 234五倍组" / "123 234五倍组选" / "123 234各五组" 等
+    // "倍"字可选，支持"五组"=5倍组选
+    final zuXuanMultMatch = RegExp(r'^(\d[\d\s,，、]*)\s*各?\s*([一二两三四五六七八九十\d]+)\s*(?:倍)?\s*组选?\s*$').firstMatch(line.trim());
     if (zuXuanMultMatch != null) {
       // 解析中文/阿拉伯数字为倍数
       final mult = _parseChineseNum(zuXuanMultMatch.group(2) ?? '') ?? 1;
@@ -1816,8 +1884,8 @@ class BatchParser {
       return ('zuxuan_mult', '${zuXuanMultMatch.group(1)}|$mult');
     }
 
-    // 直选倍数后缀："123 234五直" = 5倍直选
-    final zhiXuanMultMatch = RegExp(r'^(\d[\d\s,，、]*)\s*([一二两三四五六七八九十\d]+)\s*直\s*$').firstMatch(line.trim());
+    // 直选倍数后缀："123 234五直" / "123 234五倍直" / "123 234五倍直选" 等
+    final zhiXuanMultMatch = RegExp(r'^(\d[\d\s,，、]*)\s*各?\s*([一二两三四五六七八九十\d]+)\s*(?:倍)?\s*直选?\s*$').firstMatch(line.trim());
     if (zhiXuanMultMatch != null) {
       // 解析中文/阿拉伯数字为倍数
       final mult = _parseChineseNum(zhiXuanMultMatch.group(2) ?? '') ?? 1;
@@ -2120,7 +2188,7 @@ class BatchParser {
     }
 
     // 组选+倍数：每个号码按倍数展开为转圈直选
-    // 格式："123 234五组" → 5倍组选→全排列直选
+    // 格式："123 234五组" → 5倍组选→全排列直选（赔率换算）
     if (code == 'zuxuan_mult') {
       final parts = cleanNumbers.split('|');  // 拆分号码|倍数
       if (parts.length < 2) return [];  // 格式不对则返回空
@@ -2133,16 +2201,18 @@ class BatchParser {
         final isGroup3 = _hasDuplicateDigit(group);
         // 展开为全排列号码
         final expanded = isGroup3 ? _permute3WithDup(group) : _permute(group.split(''));
-        // 总金额 = 倍数 × 2元(组选基础金额)，均分到每条直选
+        // 总投入 = 倍数 × 组选本金(2元)
         final totalAmount = mult * 2.0;
-        final perBetMult = totalAmount / (expanded.length * 2.0);
+        // 赔率换算：等效直选每注倍数 = 总投入 × 玩法1元赔率 / 直选1元赔率 / 2元
+        final playTypeCode = isGroup3 ? 'group3' : 'group6';
+        final perBetMult = _convertToSingleMult(playTypeCode, totalAmount);
         final singleConfig = PlayTypes.getByCode('single')!;
         for (final num in expanded) {
           result.add(ParsedItem(
             number: num,
             playType: 'single',
             playTypeName: '直选',
-            multiplier: perBetMult,  // 均分后的倍数
+            multiplier: perBetMult,  // 赔率换算后的每注倍数（与展开注数无关）
             color: singleConfig.color,
             baseAmount: 2.0,
             isMultiplierCustomized: true,  // 标记倍数为自定义
@@ -2551,7 +2621,8 @@ class BatchParser {
     // 组三部分处理：需要至少2个唯一数字（选2码才有组三）
     if (g3Amount > 0 && count >= 2) {
       // 根据码数确定玩法code（>=10用全包，否则用具体码数）
-      final g3Code = count >= 10 ? 'zq3_all' : 'zq3_$count';
+      // 4码组三 = g3_4（赔率25），不是 group3（赔率305）
+      final g3Code = count >= 10 ? 'g3_all' : 'g3_$count';
       final config = PlayTypes.getByCode(g3Code);
       if (config != null) {
         // 创建基础ParsedItem用于展开
@@ -2565,8 +2636,9 @@ class BatchParser {
         );
         // 展开为直选号码
         final expanded = expandZqItem(baseItem);
-        // 均分金额到每注（直选每注2元）
-        final perBetMult = g3Amount / (expanded.length * 2.0);
+        // 赔率换算：等效直选每注倍数 = 投入金额 × 玩法1元赔率 / 直选1元赔率 / 2元
+        // 每注金额/倍数与展开注数无关
+        final perBetMult = _convertToSingleMult(g3Code, g3Amount);
         for (final item in expanded) {
           result.add(ParsedItem(
             number: item.number,
@@ -2583,8 +2655,8 @@ class BatchParser {
 
     // 组六部分处理：需要至少3个唯一数字（选3码才有组六）
     if (g6Amount > 0 && count >= 3) {
-      // 根据码数确定玩法code
-      final g6Code = count >= 10 ? 'zq6_all' : 'zq6_$count';
+      // 4码组六 = g6_4（赔率37），不是 group6（赔率152.5）
+      final g6Code = count >= 10 ? 'g6_all' : 'g6_$count';
       final config = PlayTypes.getByCode(g6Code);
       if (config != null) {
         // 创建基础ParsedItem用于展开
@@ -2598,8 +2670,8 @@ class BatchParser {
         );
         // 展开为直选号码
         final expanded = expandZqItem(baseItem);
-        // 均分金额到每注（直选每注2元）
-        final perBetMult = g6Amount / (expanded.length * 2.0);
+        // 赔率换算：等效直选每注倍数
+        final perBetMult = _convertToSingleMult(g6Code, g6Amount);
         for (final item in expanded) {
           result.add(ParsedItem(
             number: item.number,

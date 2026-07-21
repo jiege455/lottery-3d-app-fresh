@@ -15,6 +15,7 @@ import 'widgets/preview_list.dart';
 import 'widgets/bet_history_list.dart';
 import '../../widgets/toast.dart';
 import '../../core/constants/play_types.dart';
+import '../../services/check_service.dart';
 import '../custom_rule/custom_rule_manage_page.dart';
 
 class EntryPage extends StatefulWidget {
@@ -72,6 +73,15 @@ class _EntryPageState extends State<EntryPage> {
     }
   }
 
+  /// 构建所有玩法的本金表（playTypeCode → 本金2或10）
+  Map<String, double> _getBaseAmountMap() {
+    final map = <String, double>{};
+    for (final pt in PlayTypes.all) {
+      map[pt.code] = pt.baseAmount;
+    }
+    return map;
+  }
+
   void _onInputChanged(String value) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () {
@@ -79,6 +89,12 @@ class _EntryPageState extends State<EntryPage> {
       final settings = Provider.of<SettingsProvider>(context, listen: false);
       final perBetAmount = double.tryParse(_multiplierController.text) ?? 2.0;
       final customRules = Provider.of<CustomParseRuleProvider>(context, listen: false).rules;
+      // 同步赔率数据到BatchParser，用于赔率换算
+      BatchParser.setOddsMap(
+        oddsMap: CheckService.oddsMap,
+        baseAmountMap: _getBaseAmountMap(),
+        singleOddsPerYuan: 925.0,
+      );
       setState(() {
         _parsedItems = BatchParser.parse(value, forcePlayType: _selectedPlayType == 'auto' ? null : _selectedPlayType, defaultMultiplier: 1.0, customRules: customRules);
         for (final item in _parsedItems) {
@@ -183,6 +199,13 @@ class _EntryPageState extends State<EntryPage> {
       final forcePlayType = _selectedPlayType == 'auto' ? null : _selectedPlayType;
 
       final customRules = Provider.of<CustomParseRuleProvider>(context, listen: false).rules;
+
+      // 同步赔率数据到BatchParser，用于赔率换算
+      BatchParser.setOddsMap(
+        oddsMap: CheckService.oddsMap,
+        baseAmountMap: _getBaseAmountMap(),
+        singleOddsPerYuan: 925.0,
+      );
 
       void addGroup(List<String> groupLines, int lotteryType, String groupTag) {
         if (groupLines.isEmpty) return;

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/batch_parser.dart';
 import '../../core/constants/play_types.dart';
+import '../../services/check_service.dart';
 import '../../providers/custom_parse_rule_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/bet_provider.dart';
@@ -74,11 +75,27 @@ class _OcrPreviewPageState extends State<OcrPreviewPage> {
     _textController.text = sb.toString();
   }
 
+  /// 构建所有玩法的本金表（playTypeCode → 本金2或10）
+  Map<String, double> _getBaseAmountMap() {
+    final map = <String, double>{};
+    for (final pt in PlayTypes.all) {
+      map[pt.code] = pt.baseAmount;
+    }
+    return map;
+  }
+
   void _parseText() {
     setState(() => _isParsing = true);
 
     final text = _textController.text;
     final customRules = context.read<CustomParseRuleProvider>().rules;
+
+    // 同步赔率数据到BatchParser，用于赔率换算
+    BatchParser.setOddsMap(
+      oddsMap: CheckService.oddsMap,
+      baseAmountMap: _getBaseAmountMap(),
+      singleOddsPerYuan: 925.0,
+    );
 
     final items = BatchParser.parse(
       text,
