@@ -19,6 +19,16 @@ class PlayTypeExpander {
     return true;
   }
 
+  /// 组选类玩法(组三/组六/双飞)：转换直选时用赔率换算(不除注数)
+  /// 其余直选级玩法(复式/定位/跨度/和数等)用均分
+  static bool _isGroupToSingle(String playType) {
+    if (playType == 'group3' || playType == 'group6') return true;
+    if (playType == 'shuangfei_g3' || playType == 'shuangfei_g6') return true;
+    // g3_N / g6_N (不含担拖 g3_dt/g6_dt)
+    if (RegExp(r'^(g3|g6)_\d+$').hasMatch(playType)) return true;
+    return false;
+  }
+
   /// 批量转换：对所有需要转直选的ParsedItem进行展开
   /// singleBaseAmount: 直选玩法的基础金额(从玩法金额设置获取)
   static List<ParsedItem> convertItems(List<ParsedItem> items, {double singleBaseAmount = 2.0}) {
@@ -40,9 +50,12 @@ class PlayTypeExpander {
         result.add(item);
         continue;
       }
-      // 均分金额: 每注直选金额 = 总金额 / 注数
       final count = permutations.length;
-      final newMultiplier = totalAmount / (count * singleBaseAmount);
+      // 组选类玩法(组三/组六/双飞)按赔率换算每注倍数(不除注数，赔率比×注数≈1天然守恒)
+      // 其余直选级玩法(复式/定位/跨度/和数等)按均分
+      final newMultiplier = _isGroupToSingle(item.playType)
+          ? BatchParser.convertToSingleMult(item.playType, totalAmount)
+          : totalAmount / (count * singleBaseAmount);
       final singleConfig = PlayTypes.getByCode('single')!;
       for (final num in permutations) {
         result.add(ParsedItem(
@@ -118,6 +131,18 @@ class PlayTypeExpander {
     // 双飞对子: shuangfei_g3
     if (code == 'shuangfei_g3') {
       final digits = item.number.replaceAll(RegExp(r'[^0-9]'), '').split('').toSet().toList()..sort();
+      if (digits.length == 1) {
+        // 双飞对子(如 22)：展开 ddX、dXd、Xdd (X≠d)，共 27 注直选
+        final d = digits[0];
+        final result = <String>[];
+        for (var x = 0; x <= 9; x++) {
+          if (x == int.parse(d)) continue;
+          result.add('$d$d$x');
+          result.add('$d$x$d');
+          result.add('$x$d$d');
+        }
+        return result;
+      }
       return _expandG3N(digits);
     }
 
