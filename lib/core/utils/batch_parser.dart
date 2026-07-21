@@ -1185,6 +1185,10 @@ class BatchParser {
       if (customResult != null && customResult.isNotEmpty) return customResult;
     }
 
+    // 多行多码组三/组六金额输入识别（每行格式：号码组六[金额]组三[金额]）
+    final multiLineG3G6Result = _tryParseMultiLineNCodeG3G6(input, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
+    if (multiLineG3G6Result != null) return multiLineG3G6Result;
+
     // 新增：口语化前缀识别（两码组三12 23、转圈直选123 342、百位3 十位5 等）
     // 优先于其他识别逻辑，支持"玩法名称+多组数字"的统一输入
     final spokenResult = _tryParseSpokenPrefix(input, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
@@ -2201,87 +2205,7 @@ class BatchParser {
     // 格式："356789组三组六200" → 组三200米 + 组六200米
     // 格式："0347组三50组六20" → 组三50米 + 组六20米
     if (code == 'ncode_g3g6') {
-      final parts = cleanNumbers.split('|');  // 拆分数字|组三金额|组六金额
-      if (parts.length < 2) return [];  // 格式不对则返回空
-      final digits = parts[0];  // 多码数字
-      final g3AmountStr = parts.length > 1 ? parts[1] : '';  // 组三金额字符串
-      final g6AmountStr = parts.length > 2 ? parts[2] : '';  // 组六金额字符串
-      final g3Amount = g3AmountStr.isNotEmpty ? double.tryParse(g3AmountStr) ?? 0 : 0;  // 组三金额
-      final g6Amount = g6AmountStr.isNotEmpty ? double.tryParse(g6AmountStr) ?? 0 : 0;  // 组六金额
-
-      // 提取唯一数字并排序
-      final uniqueDigits = digits.split('').toSet().toList()..sort();
-      final count = uniqueDigits.length;  // 唯一数字个数
-      final result = <ParsedItem>[];
-
-      // 组三部分处理
-      if (g3Amount > 0 && count >= 2) {
-        // 根据码数确定玩法code（>=10用全包，否则用具体码数）
-        String g3Code = count >= 10 ? 'zq3_all' : 'zq3_$count';
-        final config = PlayTypes.getByCode(g3Code);
-        if (config != null) {
-          // 创建基础ParsedItem用于展开
-          final baseItem = ParsedItem(
-            number: uniqueDigits.join(),
-            playType: config.code,
-            playTypeName: config.name,
-            multiplier: 1.0,
-            color: config.color,
-            baseAmount: config.baseAmount,
-          );
-          // 展开为直选号码
-          final expanded = expandZqItem(baseItem);
-          // 均分金额到每注
-          final perBetMult = g3Amount / (expanded.length * 2.0);
-          for (final item in expanded) {
-            result.add(ParsedItem(
-              number: item.number,
-              playType: 'single',
-              playTypeName: '直选',
-              multiplier: perBetMult,
-              color: PlayTypes.getByCode('single')!.color,
-              baseAmount: 2.0,
-              isMultiplierCustomized: true,  // 标记倍数为自定义
-            ));
-          }
-        }
-      }
-
-      // 组六部分处理（g6Amount已由正则正确设置，包括同金额格式）
-      final actualG6Amount = g6Amount;  // 直接使用已解析的组六金额
-      if (actualG6Amount > 0 && count >= 3) {
-        // 根据码数确定玩法code
-        String g6Code = count >= 10 ? 'zq6_all' : 'zq6_$count';
-        final config = PlayTypes.getByCode(g6Code);
-        if (config != null) {
-          // 创建基础ParsedItem用于展开
-          final baseItem = ParsedItem(
-            number: uniqueDigits.join(),
-            playType: config.code,
-            playTypeName: config.name,
-            multiplier: 1.0,
-            color: config.color,
-            baseAmount: config.baseAmount,
-          );
-          // 展开为直选号码
-          final expanded = expandZqItem(baseItem);
-          // 均分金额到每注
-          final perBetMult = actualG6Amount / (expanded.length * 2.0);
-          for (final item in expanded) {
-            result.add(ParsedItem(
-              number: item.number,
-              playType: 'single',
-              playTypeName: '直选',
-              multiplier: perBetMult,
-              color: PlayTypes.getByCode('single')!.color,
-              baseAmount: 2.0,
-              isMultiplierCustomized: true,  // 标记倍数为自定义
-            ));
-          }
-        }
-      }
-
-      return result;
+      return _buildNCodeG3G6Items(cleanNumbers);
     }
 
     final config = PlayTypes.getByCode(code);
@@ -2601,5 +2525,208 @@ class BatchParser {
     // 先用_permute生成所有排列（可能含重复），再用toSet去重
     final perms = _permute(digits.split(''));
     return perms.toSet().toList();
+  }
+
+  /// 构建多码组三/组六分别金额的 ParsedItem 列表
+  /// 输入格式（来自 ncode_g3g6）："号码|组三金额|组六金额"
+  /// - 号码：2~9 位数字（多码，可含重复）
+  /// - 组三金额：可空字符串
+  /// - 组六金额：可空字符串
+  /// 返回展开后的多条直选记录，金额均分到每注
+  static List<ParsedItem> _buildNCodeG3G6Items(String params) {
+    // 拆分 号码|组三金额|组六金额
+    final parts = params.split('|');
+    if (parts.length < 2) return [];  // 格式错误返回空
+    final digits = parts[0];  // 多码数字
+    final g3AmountStr = parts.length > 1 ? parts[1] : '';
+    final g6AmountStr = parts.length > 2 ? parts[2] : '';
+    final g3Amount = g3AmountStr.isNotEmpty ? double.tryParse(g3AmountStr) ?? 0 : 0;
+    final g6Amount = g6AmountStr.isNotEmpty ? double.tryParse(g6AmountStr) ?? 0 : 0;
+
+    // 提取唯一数字并排序
+    final uniqueDigits = digits.split('').toSet().toList()..sort();
+    final count = uniqueDigits.length;  // 唯一数字个数
+    final result = <ParsedItem>[];
+
+    // 组三部分处理：需要至少2个唯一数字（选2码才有组三）
+    if (g3Amount > 0 && count >= 2) {
+      // 根据码数确定玩法code（>=10用全包，否则用具体码数）
+      final g3Code = count >= 10 ? 'zq3_all' : 'zq3_$count';
+      final config = PlayTypes.getByCode(g3Code);
+      if (config != null) {
+        // 创建基础ParsedItem用于展开
+        final baseItem = ParsedItem(
+          number: uniqueDigits.join(),
+          playType: config.code,
+          playTypeName: config.name,
+          multiplier: 1.0,
+          color: config.color,
+          baseAmount: config.baseAmount,
+        );
+        // 展开为直选号码
+        final expanded = expandZqItem(baseItem);
+        // 均分金额到每注（直选每注2元）
+        final perBetMult = g3Amount / (expanded.length * 2.0);
+        for (final item in expanded) {
+          result.add(ParsedItem(
+            number: item.number,
+            playType: 'single',
+            playTypeName: '直选',
+            multiplier: perBetMult,
+            color: PlayTypes.getByCode('single')!.color,
+            baseAmount: 2.0,
+            isMultiplierCustomized: true,  // 标记倍数为自定义
+          ));
+        }
+      }
+    }
+
+    // 组六部分处理：需要至少3个唯一数字（选3码才有组六）
+    if (g6Amount > 0 && count >= 3) {
+      // 根据码数确定玩法code
+      final g6Code = count >= 10 ? 'zq6_all' : 'zq6_$count';
+      final config = PlayTypes.getByCode(g6Code);
+      if (config != null) {
+        // 创建基础ParsedItem用于展开
+        final baseItem = ParsedItem(
+          number: uniqueDigits.join(),
+          playType: config.code,
+          playTypeName: config.name,
+          multiplier: 1.0,
+          color: config.color,
+          baseAmount: config.baseAmount,
+        );
+        // 展开为直选号码
+        final expanded = expandZqItem(baseItem);
+        // 均分金额到每注（直选每注2元）
+        final perBetMult = g6Amount / (expanded.length * 2.0);
+        for (final item in expanded) {
+          result.add(ParsedItem(
+            number: item.number,
+            playType: 'single',
+            playTypeName: '直选',
+            multiplier: perBetMult,
+            color: PlayTypes.getByCode('single')!.color,
+            baseAmount: 2.0,
+            isMultiplierCustomized: true,
+          ));
+        }
+      }
+    }
+
+    return result;
+  }
+
+  /// 多行多码组三/组六金额输入识别
+  /// 输入示例：
+  /// ```
+  /// 1367组六30组三10
+  /// 12367组六50组三20
+  /// ```
+  /// 每行独立按 ncode_g3g6 解析，组六/组三都生成记录（无金额则跳过该部分）
+  static List<ParsedItem>? _tryParseMultiLineNCodeG3G6(String input, {String? forcePlayType, double defaultMultiplier = 1.0}) {
+    // 拆分为多行
+    final lines = input.split(RegExp(r'[\n\r]')).where((l) => l.trim().isNotEmpty).toList();
+    // 至少2行才走多行模式（单行走单行 ncode_g3g6 处理）
+    if (lines.length < 2) return null;
+
+    // 行级正则：号码 + 可选组六金额 + 可选组三金额
+    // 号码部分：2~9位纯数字（多码）
+    final lineRegex = RegExp(r'^(\d{2,9})\s*组\s*[六6]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*组\s*[三3]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*$');
+    // 顺序倒过来：组三在前的格式
+    final lineRegexReverse = RegExp(r'^(\d{2,9})\s*组\s*[三3]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*组\s*[六6]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*$');
+    // 组三组六同金额
+    final lineRegexSame = RegExp(r'^(\d{2,9})\s*组\s*[三3]\s*组\s*[六6]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*$');
+    // 仅组六
+    final lineRegexG6Only = RegExp(r'^(\d{2,9})\s*组\s*[六6]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*$');
+    // 仅组三
+    final lineRegexG3Only = RegExp(r'^(\d{2,9})\s*组\s*[三3]\s*(\d+(?:\.\d+)?)\s*(?:元|米|块)?\s*$');
+
+    final result = <ParsedItem>[];
+    var hasMatched = 0;  // 至少匹配到的行数
+    final normalLines = <String>[];  // 未匹配的行
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+      // 尝试各正则
+      RegExpMatch? match = lineRegex.firstMatch(trimmed);
+      String? digits;
+      String? g3AmountStr;
+      String? g6AmountStr;
+
+      if (match != null) {
+        // 组六在前 + 组三在后
+        digits = match.group(1);
+        g6AmountStr = match.group(2);
+        g3AmountStr = match.group(3);
+      } else {
+        match = lineRegexReverse.firstMatch(trimmed);
+        if (match != null) {
+          // 组三在前 + 组六在后
+          digits = match.group(1);
+          g3AmountStr = match.group(2);
+          g6AmountStr = match.group(3);
+        } else {
+          match = lineRegexSame.firstMatch(trimmed);
+          if (match != null) {
+            // 组三组六同金额
+            digits = match.group(1);
+            g3AmountStr = match.group(2);
+            g6AmountStr = match.group(2);
+          } else {
+            match = lineRegexG6Only.firstMatch(trimmed);
+            if (match != null) {
+              // 仅组六
+              digits = match.group(1);
+              g6AmountStr = match.group(2);
+            } else {
+              match = lineRegexG3Only.firstMatch(trimmed);
+              if (match != null) {
+                // 仅组三
+                digits = match.group(1);
+                g3AmountStr = match.group(2);
+              }
+            }
+          }
+        }
+      }
+
+      if (match == null || digits == null) {
+        // 该行不匹配多行格式，交给后续逻辑处理
+        normalLines.add(trimmed);
+        continue;
+      }
+
+      // 解析金额，允许为空
+      final g3Amount = (g3AmountStr != null && g3AmountStr.isNotEmpty) ? double.tryParse(g3AmountStr) ?? 0 : 0;
+      final g6Amount = (g6AmountStr != null && g6AmountStr.isNotEmpty) ? double.tryParse(g6AmountStr) ?? 0 : 0;
+
+      // 调用统一的 ncode_g3g6 处理逻辑
+      final params = '$digits|${g3AmountStr ?? ''}|${g6AmountStr ?? ''}';
+      final items = _buildNCodeG3G6Items(params);
+      if (items.isNotEmpty) {
+        result.addAll(items);
+        hasMatched++;
+      } else if (g3Amount > 0 || g6Amount > 0) {
+        // 有金额但未能生成记录（可能是号码非法），跳过该行
+        hasMatched++;
+      } else {
+        // 没有任何金额，整行跳过
+        normalLines.add(trimmed);
+      }
+    }
+
+    // 至少匹配到2行才算多行模式
+    if (hasMatched < 2) return null;
+
+    // 处理未匹配的行
+    if (normalLines.isNotEmpty) {
+      for (final line in normalLines) {
+        final items = _parseLine(line, forcePlayType: forcePlayType, defaultMultiplier: defaultMultiplier);
+        result.addAll(items);
+      }
+    }
+
+    return result.isEmpty ? null : result;
   }
 }
