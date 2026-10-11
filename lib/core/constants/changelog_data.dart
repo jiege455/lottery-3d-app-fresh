@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+8',
+      'buildTime': '2026-10-12 03:16',
+      'summary': 'feat: 新增版本号显示与更新日志功能',
+    },
+{
       'version': '8.0.0+7',
       'buildTime': '2026-10-12 14:30',
       'summary': '1. 新增DeepSeek AI识别功能；2. 倍数提取支持同号码合并累加',
