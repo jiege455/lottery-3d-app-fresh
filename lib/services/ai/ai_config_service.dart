@@ -1,5 +1,8 @@
 import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:encrypt/encrypt.dart';
 
 class AiConfigService {
   static const String _keyPrefix = 'ai_deepseek_';
@@ -7,25 +10,54 @@ class AiConfigService {
   static const String _keyModel = '${_keyPrefix}model';
   static const String _keyEnabled = '${_keyPrefix}enabled';
   static const String _keyTimeout = '${_keyPrefix}timeout';
+  static const String _keyEncKey = '${_keyPrefix}enc_key';
 
   static const String _defaultModel = 'deepseek-chat';
   static const int _defaultTimeout = 30;
   static const int _minTimeout = 10;
   static const int _maxTimeout = 60;
 
-  static const String _obfuscateKey = 'lottery3d_ai_obfuscate_v1';
-
-  static String _obfuscate(String plain) {
-    final bytes = utf8.encode(plain);
-    final keyBytes = utf8.encode(_obfuscateKey);
-    final result = List<int>.generate(bytes.length, (i) => bytes[i] ^ keyBytes[i % keyBytes.length]);
-    return base64.encode(result);
+  static Future<Key> _getOrCreateKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    final stored = prefs.getString(_keyEncKey);
+    if (stored != null && stored.isNotEmpty) {
+      try {
+        return Key(Uint8List.fromList(base64.decode(stored)));
+      } catch (_) {}
+    }
+    final random = Random.secure();
+    final keyBytes = List<int>.generate(32, (_) => random.nextInt(256));
+    await prefs.setString(_keyEncKey, base64.encode(keyBytes));
+    return Key(Uint8List.fromList(keyBytes));
   }
 
-  static String _deobfuscate(String encoded) {
+  static Future<String> _encrypt(String plain) async {
+    final key = await _getOrCreateKey();
+    final iv = IV.fromSecureRandom(16);
+    final encrypter = Encrypter(AES(key));
+    final encrypted = encrypter.encrypt(plain, iv: iv);
+    return 'v2:${base64.encode(iv.bytes)}:${encrypted.base64}';
+  }
+
+  static Future<String?> _decrypt(String encoded) async {
+    if (!encoded.startsWith('v2:')) return null;
+    final parts = encoded.substring(3).split(':');
+    if (parts.length != 2) return null;
     try {
+      final key = await _getOrCreateKey();
+      final iv = IV(Uint8List.fromList(base64.decode(parts[0])));
+      final encrypter = Encrypter(AES(key));
+      return encrypter.decrypt64(parts[1], iv: iv);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _legacyDeobfuscate(String encoded) {
+    try {
+      final legacyKey = 'lottery3d_ai_obfuscate_v1';
       final bytes = base64.decode(encoded);
-      final keyBytes = utf8.encode(_obfuscateKey);
+      final keyBytes = utf8.encode(legacyKey);
       final result = List<int>.generate(bytes.length, (i) => bytes[i] ^ keyBytes[i % keyBytes.length]);
       return utf8.decode(result);
     } catch (_) {
@@ -53,8 +85,14 @@ class AiConfigService {
       final prefs = await SharedPreferences.getInstance();
       final encoded = prefs.getString(_keyApiKey);
       if (encoded == null || encoded.isEmpty) return null;
-      final plain = _deobfuscate(encoded);
-      return plain.isEmpty ? null : plain;
+      if (encoded.startsWith('v2:')) {
+        final plain = await _decrypt(encoded);
+        return plain != null && plain.isNotEmpty ? plain : null;
+      }
+      final plain = _legacyDeobfuscate(encoded);
+      if (plain.isEmpty) return null;
+      await saveApiKey(plain);
+      return plain;
     } catch (_) {
       return null;
     }
@@ -62,8 +100,8 @@ class AiConfigService {
 
   static Future<void> saveApiKey(String apiKey) async {
     try {
+      final encoded = await _encrypt(apiKey);
       final prefs = await SharedPreferences.getInstance();
-      final encoded = _obfuscate(apiKey);
       await prefs.setString(_keyApiKey, encoded);
     } catch (_) {}
   }

@@ -7,7 +7,8 @@ class PreviewList extends StatefulWidget {
   final List<ParsedItem> items;
   final void Function(int index, ParsedItem item)? onItemUpdated;
   final bool saveToBoth;
-  const PreviewList({super.key, required this.items, this.onItemUpdated, this.saveToBoth = false});
+  final bool saveSingleGroupBoth;
+  const PreviewList({super.key, required this.items, this.onItemUpdated, this.saveToBoth = false, this.saveSingleGroupBoth = false});
 
   @override
   State<PreviewList> createState() => _PreviewListState();
@@ -97,9 +98,9 @@ class _PreviewListState extends State<PreviewList> {
         width: itemWidth,
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         decoration: BoxDecoration(
-          color: widget.saveToBoth ? AppColors.warning.withAlpha(30) : AppColors.primaryLight.withAlpha(77),
+          color: (widget.saveToBoth || widget.saveSingleGroupBoth) ? AppColors.warning.withAlpha(30) : AppColors.primaryLight.withAlpha(77),
           borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: widget.saveToBoth ? AppColors.warning.withAlpha(100) : AppColors.border.withAlpha(77)),
+          border: Border.all(color: (widget.saveToBoth || widget.saveSingleGroupBoth) ? AppColors.warning.withAlpha(100) : AppColors.border.withAlpha(77)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -119,6 +120,18 @@ class _PreviewListState extends State<PreviewList> {
                     borderRadius: BorderRadius.circular(3),
                   ),
                   child: const Text('福+体', style: TextStyle(fontSize: 7, color: Colors.white, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            if (widget.saveSingleGroupBoth)
+              Padding(
+                padding: const EdgeInsets.only(left: 2),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: AppColors.warning,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: const Text('直+组', style: TextStyle(fontSize: 7, color: Colors.white, fontWeight: FontWeight.bold)),
                 ),
               ),
             if (!isDefaultAmount)

@@ -422,7 +422,7 @@ class BatchParser {
               baseAmount: singleConfig.baseAmount,
             ));
 
-            final hasDup = _hasDuplicateDigit(num);
+            final hasDup = hasDuplicateDigit(num);
             final groupCode = hasDup ? 'group3' : 'group6';
             final groupConfig = PlayTypes.getByCode(groupCode)!;
             results.add(ParsedItem(
@@ -458,7 +458,7 @@ class BatchParser {
               baseAmount: singleConfig.baseAmount,
             ));
 
-            final hasDup = _hasDuplicateDigit(num);
+            final hasDup = hasDuplicateDigit(num);
             final groupCode = hasDup ? 'group3' : 'group6';
             final groupConfig = PlayTypes.getByCode(groupCode)!;
             results.add(ParsedItem(
@@ -1018,7 +1018,7 @@ class BatchParser {
         if (count == 2) {
           playTypeCode = 'g3_2';
         } else if (count == 3) {
-          final hasDup = _hasDuplicateDigit(digits);
+          final hasDup = hasDuplicateDigit(digits);
           playTypeCode = hasDup ? 'group3' : 'group6';
         } else {
           playTypeCode = 'g3_$count';
@@ -1469,7 +1469,7 @@ class BatchParser {
         if (numStr.isEmpty) continue;
         final effectiveMult = mult ?? defaultMultiplier;
         if (RegExp(r'^\d{3}$').hasMatch(numStr)) {
-          final hasDup = _hasDuplicateDigit(numStr);
+          final hasDup = hasDuplicateDigit(numStr);
           final actualCode = hasDup ? 'group3' : 'group6';
           final config = PlayTypes.getByCode(actualCode)!;
           items.add(ParsedItem(number: numStr, playType: actualCode, playTypeName: hasDup ? '组三' : '组六', multiplier: effectiveMult, color: config.color, baseAmount: config.baseAmount));
@@ -1683,7 +1683,7 @@ class BatchParser {
     if (spanMatch != null) return 'span${spanMatch.group(1)}';
     // 已删除"三位数双飞"规则（^\d{3},\d{3}$）：双飞本质是两位数，
     // 该规则会把正常的两注号码(如358,467)误判为双飞
-    if (RegExp(r'^\d{3}$').hasMatch(clean)) return _hasDuplicateDigit(clean) ? 'group3' : 'group6';
+    if (RegExp(r'^\d{3}$').hasMatch(clean)) return hasDuplicateDigit(clean) ? 'group3' : 'group6';
     final numVal = int.tryParse(clean);
     if (numVal != null && numVal >= 0 && numVal <= 27) return 'sum_$numVal';
     // 修复：多组2位数字（"12 23"→"12,23"→"1223"）不应被合并识别为g6_4
@@ -1704,7 +1704,7 @@ class BatchParser {
     return null;
   }
 
-  static bool _hasDuplicateDigit(String s) => s.split('').toSet().length < s.length;
+  static bool hasDuplicateDigit(String s) => s.split('').toSet().length < s.length;
 
   static List<ParsedItem> _splitDanDigits(String content, double defaultMultiplier) {
     final config = PlayTypes.getByCode('dan')!;
@@ -2187,7 +2187,7 @@ class BatchParser {
       final result = <ParsedItem>[];
       for (final group in groups) {
         // 判断组六还是组三（有无重复数字）
-        final isGroup3 = _hasDuplicateDigit(group);
+        final isGroup3 = hasDuplicateDigit(group);
         // 展开为全排列号码
         final expanded = isGroup3 ? _permute3WithDup(group) : _permute(group.split(''));
         // 均分金额到每注
@@ -2220,7 +2220,7 @@ class BatchParser {
       final result = <ParsedItem>[];
       for (final group in groups) {
         // 判断组六还是组三，只产出组选玩法，由 PlayTypeExpander 统一转直选
-        final isGroup3 = _hasDuplicateDigit(group);
+        final isGroup3 = hasDuplicateDigit(group);
         final playTypeCode = isGroup3 ? 'group3' : 'group6';
         final config = PlayTypes.getByCode(playTypeCode);
         if (config == null) continue;
@@ -2521,7 +2521,7 @@ class BatchParser {
     for (final group in groups) {
       if (group.length != 3) continue;  // 只处理3位数
       // 检查是否有重复数字（组六要求3位不同）
-      if (_hasDuplicateDigit(group)) continue;
+      if (hasDuplicateDigit(group)) continue;
       final digits = group.split('');
       // 全排列6注
       for (final perm in _permute(digits)) {
@@ -2546,7 +2546,7 @@ class BatchParser {
     final singleConfig = PlayTypes.getByCode('single')!;
     final result = <ParsedItem>[];
     for (final group in groups) {
-      if (group.length == 3 && _hasDuplicateDigit(group)) {
+      if (group.length == 3 && hasDuplicateDigit(group)) {
         // 3位数组三号码（如112）→去重全排列
         final perms = _permute3WithDup(group);
         for (final perm in perms) {

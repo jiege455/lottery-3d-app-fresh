@@ -6,6 +6,9 @@ import 'ai_recognize_models.dart';
 class AiRecognizeService {
   static const String _defaultEndpoint = 'https://api.deepseek.com/chat/completions';
   static const int _maxInputLength = 2000;
+  static const int _maxRetries = 3;
+  static const int _retryBaseDelayMs = 500;
+  static const int _retryTotalWaitMs = 60000;
 
   static String _buildSystemPrompt() {
     final playTypeList = PlayTypes.all.map((p) => {
@@ -21,7 +24,7 @@ class AiRecognizeService {
 ${const JsonEncoder.withIndent('  ').convert(playTypeList)}
 
 ## 输出要求
-请以JSON数组格式输出识别结果，每个元素包含以下字段：
+请以JSON对象格式输出识别结果，格式为 {"items": [...]}，每个元素包含以下字段：
 - number: 投注号码（字符串，如"358"、"112"）
 - playTypeCode: 玩法代码（必须从上方玩法列表的code中选择）
 - playTypeName: 玩法名称
@@ -45,7 +48,7 @@ ${const JsonEncoder.withIndent('  ').convert(playTypeList)}
 13. 定位：百位/十位/个位，如"百位5"→pos1
 
 ## 注意事项
-- 只输出JSON数组，不要包含其他文字
+- 只输出JSON对象，不要包含其他文字
 - 无法识别的内容忽略，不要输出
 - 号码必须是纯数字（定位玩法除外）
 - 倍数必须大于0
@@ -56,12 +59,10 @@ ${const JsonEncoder.withIndent('  ').convert(playTypeList)}
   }
 
   static String _buildUserPrompt(String input, String? forcePlayType) {
-    final truncated = input.length > _maxInputLength;
-    final text = truncated ? input.substring(0, _maxInputLength) : input;
     final playTypeHint = forcePlayType != null && forcePlayType != 'auto'
         ? '\n\n注意：用户已指定玩法为"$forcePlayType"，请优先按该玩法识别。'
         : '';
-    return '请识别以下投注文本并输出结构化JSON对象（格式为{"items":[...]}）：\n\n$text$playTypeHint';
+    return '请识别以下投注文本并输出结构化JSON对象（格式为{"items":[...]}）：\n\n$input$playTypeHint';
   }
 
   static Future<AiRawResponse> recognize({
@@ -81,38 +82,65 @@ ${const JsonEncoder.withIndent('  ').convert(playTypeList)}
         {'role': 'system', 'content': systemPrompt},
         {'role': 'user', 'content': userPrompt},
       ],
-      'temperature': 0.1,
+      'temperature': 0.3,
       'max_tokens': 4096,
       'response_format': {'type': 'json_object'},
     };
 
-    late http.Response response;
-    try {
-      response = await http.post(
-        Uri.parse(endpoint),
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Authorization': 'Bearer $apiKey',
-        },
-        body: jsonEncode(requestBody),
-      ).timeout(Duration(seconds: timeoutSeconds));
-    } catch (e) {
-      if (e.toString().contains('Timeout') || e.toString().contains('timed out')) {
-        throw const AiRecognizeException(AiErrorType.networkTimeout, 'AI识别请求超时');
+    http.Response? response;
+    int retryCount = 0;
+    int totalWaited = 0;
+
+    while (retryCount <= _maxRetries) {
+      try {
+        response = await http.post(
+          Uri.parse(endpoint),
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Authorization': 'Bearer $apiKey',
+          },
+          body: jsonEncode(requestBody),
+        ).timeout(Duration(seconds: timeoutSeconds));
+      } catch (e) {
+        if (retryCount < _maxRetries) {
+          final delay = _retryBaseDelayMs * (1 << retryCount);
+          if (totalWaited + delay > _retryTotalWaitMs) break;
+          await Future.delayed(Duration(milliseconds: delay));
+          totalWaited += delay;
+          retryCount++;
+          continue;
+        }
+        if (e.toString().contains('Timeout') || e.toString().contains('timed out')) {
+          throw AiRecognizeException(AiErrorType.networkTimeout, 'AI识别请求超时(已重试$retryCount次)');
+        }
+        throw AiRecognizeException(AiErrorType.serviceUnavailable, '网络请求失败(已重试$retryCount次): $e');
       }
-      throw AiRecognizeException(AiErrorType.serviceUnavailable, '网络请求失败: $e');
+
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw const AiRecognizeException(AiErrorType.authFailed, 'API Key无效或无权限');
+      }
+
+      if (response.statusCode >= 500) {
+        if (retryCount < _maxRetries) {
+          final delay = _retryBaseDelayMs * (1 << retryCount);
+          if (totalWaited + delay > _retryTotalWaitMs) break;
+          await Future.delayed(Duration(milliseconds: delay));
+          totalWaited += delay;
+          retryCount++;
+          continue;
+        }
+        throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI服务暂不可用(已重试$retryCount次, ${response.statusCode})');
+      }
+
+      if (response.statusCode != 200) {
+        throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI服务异常(${response.statusCode})');
+      }
+
+      break;
     }
 
-    if (response.statusCode == 401 || response.statusCode == 403) {
-      throw const AiRecognizeException(AiErrorType.authFailed, 'API Key无效或无权限');
-    }
-
-    if (response.statusCode >= 500) {
-      throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI服务暂不可用(${response.statusCode})');
-    }
-
-    if (response.statusCode != 200) {
-      throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI服务异常(${response.statusCode})');
+    if (response == null) {
+      throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI请求失败(重试耗尽)');
     }
 
     String rawContent;
@@ -165,8 +193,10 @@ ${const JsonEncoder.withIndent('  ').convert(playTypeList)}
           .map((item) => AiRecognizeItem.fromJson(item))
           .where((item) => item.number.isNotEmpty && item.playTypeCode.isNotEmpty)
           .toList();
-    } catch (_) {
-      return [];
+    } catch (e) {
+      final msg = e.toString();
+      final summary = msg.length > 120 ? msg.substring(0, 120) : msg;
+      throw AiRecognizeException(AiErrorType.parseFailed, '内容解析失败: $summary');
     }
   }
 

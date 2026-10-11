@@ -8,12 +8,14 @@ class AiRecognizeCoordinator {
   AiRecognizeState _state = AiRecognizeState.idle;
   AiErrorType? _lastErrorType;
   String? _lastErrorMsg;
+  String? _lastFilterInfo;
   int _lastResultCount = 0;
   bool _isProcessing = false;
 
   AiRecognizeState get state => _state;
   AiErrorType? get lastErrorType => _lastErrorType;
   String? get lastErrorMsg => _lastErrorMsg;
+  String? get lastFilterInfo => _lastFilterInfo;
   int get lastResultCount => _lastResultCount;
   bool get isProcessing => _isProcessing;
 
@@ -29,6 +31,8 @@ class AiRecognizeCoordinator {
         return 'AI服务暂不可用，请稍后重试';
       case AiErrorType.emptyResult:
         return 'AI未识别出有效投注内容，请调整输入';
+      case AiErrorType.busy:
+        return '正在处理中，请稍候';
     }
   }
 
@@ -41,7 +45,19 @@ class AiRecognizeCoordinator {
     int timeoutSeconds = 30,
     int lotteryType = 1,
   }) async {
-    if (_isProcessing) return [];
+    if (_isProcessing) {
+      _lastErrorType = AiErrorType.busy;
+      _lastErrorMsg = getErrorMessage(AiErrorType.busy);
+      AiRecognizeLogger.log(
+        trigger: trigger,
+        input: input,
+        duration: Duration.zero,
+        success: false,
+        errorType: AiErrorType.busy,
+        errorMsg: _lastErrorMsg,
+      );
+      return [];
+    }
 
     final stopwatch = Stopwatch()..start();
     _isProcessing = true;
@@ -116,6 +132,14 @@ class AiRecognizeCoordinator {
 
       _state = AiRecognizeState.success;
       _lastResultCount = validationResult.validItems.length;
+      final parts = <String>[];
+      if (validationResult.filteredCount > 0) {
+        parts.add('识别${rawResponse.items.length}条，过滤${validationResult.filteredCount}条，保留${validationResult.validItems.length}条');
+      }
+      if (validationResult.truncated) {
+        parts.add('已截断至${validationResult.validItems.length}条');
+      }
+      _lastFilterInfo = parts.isEmpty ? null : parts.join('；');
       AiRecognizeLogger.log(
         trigger: trigger,
         input: input,
@@ -163,6 +187,7 @@ class AiRecognizeCoordinator {
     _state = AiRecognizeState.idle;
     _lastErrorType = null;
     _lastErrorMsg = null;
+    _lastFilterInfo = null;
     _lastResultCount = 0;
     _isProcessing = false;
   }

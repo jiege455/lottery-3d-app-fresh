@@ -36,6 +36,7 @@ class _EntryPageState extends State<EntryPage> {
   List<ParsedItem> _parsedItems = [];
   Timer? _debounce;
   bool _saveToBoth = false;
+  bool _saveSingleGroupBoth = false;
   bool _syncedMultiplier = false;
   final AiRecognizeCoordinator _aiCoordinator = AiRecognizeCoordinator();
 
@@ -223,6 +224,9 @@ class _EntryPageState extends State<EntryPage> {
       }
     });
     ToastUtil.success(context, 'AI识别成功，识别到${result.length}条');
+    if (_aiCoordinator.lastFilterInfo != null) {
+      ToastUtil.warning(context, _aiCoordinator.lastFilterInfo!);
+    }
   }
 
   int get _totalBetCount => _parsedItems.length;
@@ -272,13 +276,40 @@ class _EntryPageState extends State<EntryPage> {
               batchId: batchId,
             ));
           }
+          if (_saveSingleGroupBoth && item.playType == 'single') {
+            final groupRecords = _expandSingleToGroup(item, globalLotteryType, batchId, settings);
+            bets.addAll(groupRecords);
+            if (_saveToBoth) {
+              for (final gr in groupRecords) {
+                bets.add(BetRecord(
+                  number: gr.number,
+                  playType: gr.playType,
+                  playTypeName: gr.playTypeName,
+                  lotteryType: gr.lotteryType == 1 ? 2 : 1,
+                  multiplier: gr.multiplier,
+                  baseAmount: gr.baseAmount,
+                  batchId: batchId,
+                ));
+              }
+            }
+          }
         }
         await Provider.of<BetProvider>(context, listen: false).addBetsBatch(bets);
         if (!mounted) return;
-        if (_saveToBoth) {
+        if (_saveToBoth && _saveSingleGroupBoth) {
+          final fcCount = bets.where((b) => b.lotteryType == 1).length;
+          final tcCount = bets.where((b) => b.lotteryType == 2).length;
+          final directCount = bets.where((b) => b.playType == 'single').length;
+          final groupCount = bets.where((b) => b.playType == 'group3' || b.playType == 'group6').length;
+          ToastUtil.success(context, '保存成功（福彩$fcCount条 + 体彩$tcCount条，直选$directCount条 + 组选$groupCount条）');
+        } else if (_saveToBoth) {
           final fcCount = bets.where((b) => b.lotteryType == 1).length;
           final tcCount = bets.where((b) => b.lotteryType == 2).length;
           ToastUtil.success(context, '同时保存成功（福彩$fcCount条 + 体彩$tcCount条）');
+        } else if (_saveSingleGroupBoth) {
+          final directCount = bets.where((b) => b.playType == 'single').length;
+          final groupCount = bets.where((b) => b.playType == 'group3' || b.playType == 'group6').length;
+          ToastUtil.success(context, '保存成功（直选$directCount条 + 组选$groupCount条）');
         } else {
           ToastUtil.success(context, '成功保存 ${bets.length} 条记录');
         }
@@ -439,6 +470,7 @@ class _EntryPageState extends State<EntryPage> {
             PreviewList(
               items: _parsedItems,
               saveToBoth: _saveToBoth,
+              saveSingleGroupBoth: _saveSingleGroupBoth,
               onItemUpdated: (index, item) {
                 setState(() {});
               },
@@ -449,6 +481,8 @@ class _EntryPageState extends State<EntryPage> {
             ],
             const SizedBox(height: 12),
             _buildSaveToBothToggle(),
+            const SizedBox(height: 8),
+            _buildSaveSingleGroupBothToggle(),
             const SizedBox(height: 8),
             _buildSaveButton(),
             const SizedBox(height: 24),
@@ -627,9 +661,94 @@ class _EntryPageState extends State<EntryPage> {
     );
   }
 
+  Widget _buildSaveSingleGroupBothToggle() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: _saveSingleGroupBoth ? AppColors.warning.withAlpha(20) : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppStyles.radiusXs),
+          border: Border.all(
+            color: _saveSingleGroupBoth ? AppColors.warning.withAlpha(100) : AppColors.border,
+            width: 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Checkbox(
+              value: _saveSingleGroupBoth,
+              onChanged: (value) {
+                setState(() {
+                  _saveSingleGroupBoth = value ?? false;
+                });
+              },
+              activeColor: AppColors.warning,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '同时录入直选和组选',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: _saveSingleGroupBoth ? AppColors.warning : AppColors.textPrimary,
+                    ),
+                  ),
+                  if (_saveSingleGroupBoth)
+                    Text(
+                      '每条直选记录将额外生成对应组选记录',
+                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                    ),
+                ],
+              ),
+            ),
+            if (_saveSingleGroupBoth)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.warning,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: const Text('✕2', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool _isBaoziNumber(String number) {
+    return number.length == 3 && number[0] == number[1] && number[1] == number[2];
+  }
+
+  List<BetRecord> _expandSingleToGroup(ParsedItem item, int lotteryType, String batchId, SettingsProvider settings) {
+    if (item.number.length != 3) return [];
+    if (_isBaoziNumber(item.number)) return [];
+    final hasDup = BatchParser.hasDuplicateDigit(item.number);
+    final groupCode = hasDup ? 'group3' : 'group6';
+    final groupName = hasDup ? '组三' : '组六';
+    final config = PlayTypes.getByCode(groupCode);
+    final baseAmount = settings.getPlayTypeAmount(groupCode);
+    return [BetRecord(
+      number: item.number,
+      playType: groupCode,
+      playTypeName: config?.name ?? groupName,
+      lotteryType: lotteryType,
+      multiplier: item.multiplier,
+      baseAmount: baseAmount,
+      batchId: batchId,
+    )];
+  }
+
   Widget _buildSaveButton() {
-    final displayCount = _saveToBoth ? _parsedItems.length * 2 : _parsedItems.length;
-    final displayAmount = _saveToBoth ? _totalAmount * 2 : _totalAmount;
+    final multiplier = (_saveToBoth ? 2 : 1) * (_saveSingleGroupBoth ? 2 : 1);
+    final displayCount = _parsedItems.length * multiplier;
+    final displayAmount = _totalAmount * multiplier;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: SizedBox(width: double.infinity, child: ElevatedButton.icon(

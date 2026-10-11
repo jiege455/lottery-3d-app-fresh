@@ -18,10 +18,11 @@ class AiResultValidator {
       playTypeMap[pt.code] = pt;
     }
 
-    for (final item in items) {
+    for (int i = 0; i < items.length; i++) {
+      final item = items[i];
       if (validItems.length >= _maxResults) {
         truncated = true;
-        filteredCount += items.length - items.indexOf(item);
+        filteredCount += items.length - i;
         break;
       }
 
@@ -31,7 +32,8 @@ class AiResultValidator {
         continue;
       }
 
-      if (!_isValidNumber(item.number, item.playTypeCode)) {
+      final normalizedNumber = _normalizeNumber(item.number, item.playTypeCode);
+      if (!_isValidNumber(normalizedNumber, item.playTypeCode)) {
         filteredCount++;
         continue;
       }
@@ -42,7 +44,7 @@ class AiResultValidator {
       }
 
       final parsedItem = ParsedItem(
-        number: item.number,
+        number: normalizedNumber,
         playType: config.code,
         playTypeName: config.name,
         multiplier: multiplier,
@@ -60,6 +62,23 @@ class AiResultValidator {
       filteredCount: filteredCount,
       truncated: truncated,
     );
+  }
+
+  static String _normalizeNumber(String number, String playTypeCode) {
+    if (number.isEmpty) return number;
+    switch (playTypeCode) {
+      case 'single':
+      case 'group3':
+      case 'group6':
+      case 'baozi_single':
+        final digits = number.replaceAll(RegExp(r'[^\d]'), '');
+        return digits.length >= 3 ? digits.substring(0, 3) : digits;
+      case 'dan':
+        final digits = number.replaceAll(RegExp(r'[^\d]'), '');
+        return digits.isNotEmpty ? digits.substring(0, 1) : digits;
+      default:
+        return number;
+    }
   }
 
   static bool _isValidNumber(String number, String playTypeCode) {

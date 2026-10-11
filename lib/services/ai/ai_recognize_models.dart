@@ -4,7 +4,7 @@ enum AiRecognizeState { idle, loading, success, failed }
 
 enum AiTriggerType { autoFallback, manual }
 
-enum AiErrorType { networkTimeout, authFailed, parseFailed, serviceUnavailable, emptyResult }
+enum AiErrorType { networkTimeout, authFailed, parseFailed, serviceUnavailable, emptyResult, busy }
 
 class AiRecognizeItem {
   final String number;
