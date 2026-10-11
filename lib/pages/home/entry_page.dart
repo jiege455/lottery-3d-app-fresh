@@ -293,6 +293,23 @@ class _EntryPageState extends State<EntryPage> {
               }
             }
           }
+          if (_saveSingleGroupBoth && (item.playType == 'group3' || item.playType == 'group6')) {
+            final singleRecords = _expandGroupToSingle(item, globalLotteryType, batchId, settings);
+            bets.addAll(singleRecords);
+            if (_saveToBoth) {
+              for (final sr in singleRecords) {
+                bets.add(BetRecord(
+                  number: sr.number,
+                  playType: sr.playType,
+                  playTypeName: sr.playTypeName,
+                  lotteryType: sr.lotteryType == 1 ? 2 : 1,
+                  multiplier: sr.multiplier,
+                  baseAmount: sr.baseAmount,
+                  batchId: batchId,
+                ));
+              }
+            }
+          }
         }
         await Provider.of<BetProvider>(context, listen: false).addBetsBatch(bets);
         if (!mounted) return;
@@ -738,6 +755,23 @@ class _EntryPageState extends State<EntryPage> {
       number: item.number,
       playType: groupCode,
       playTypeName: config?.name ?? groupName,
+      lotteryType: lotteryType,
+      multiplier: item.multiplier,
+      baseAmount: baseAmount,
+      batchId: batchId,
+    )];
+  }
+
+  List<BetRecord> _expandGroupToSingle(ParsedItem item, int lotteryType, String batchId, SettingsProvider settings) {
+    if (item.number.length != 3) return [];
+    if (_isBaoziNumber(item.number)) return [];
+    if (item.playType != 'group3' && item.playType != 'group6') return [];
+    final config = PlayTypes.getByCode('single');
+    final baseAmount = settings.getPlayTypeAmount('single');
+    return [BetRecord(
+      number: item.number,
+      playType: 'single',
+      playTypeName: config?.name ?? '直选',
       lotteryType: lotteryType,
       multiplier: item.multiplier,
       baseAmount: baseAmount,
