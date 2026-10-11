@@ -6,6 +6,7 @@ import 'providers/bet_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/template_provider.dart';
 import 'providers/custom_parse_rule_provider.dart';
+import 'providers/ai_config_provider.dart';
 import 'pages/home/entry_page.dart' as entry;
 import 'pages/stats/stats_page.dart' as stats;
 import 'pages/check/check_page.dart' as check;
@@ -24,6 +25,7 @@ class Lottery3DApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => SettingsProvider()),
         ChangeNotifierProvider(create: (_) => TemplateProvider()),
         ChangeNotifierProvider(create: (_) => CustomParseRuleProvider()),
+        ChangeNotifierProvider(create: (_) => AiConfigProvider()),
       ],
       child: MaterialApp(
         title: '福彩 3D 助手',
@@ -72,6 +74,13 @@ class _MainScaffoldState extends State<MainScaffold> {
       if (!mounted) return;
 
       await betProvider.loadBets();
+      if (!mounted) return;
+
+      try {
+        await Provider.of<AiConfigProvider>(context, listen: false).loadConfig();
+      } catch (e) {
+        print('AiConfigProvider loadConfig error: $e');
+      }
       if (!mounted) return;
 
       if (mounted) {

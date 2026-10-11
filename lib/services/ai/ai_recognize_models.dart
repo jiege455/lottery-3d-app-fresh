@@ -1,0 +1,118 @@
+import '../../core/utils/batch_parser.dart';
+
+enum AiRecognizeState { idle, loading, success, failed }
+
+enum AiTriggerType { autoFallback, manual }
+
+enum AiErrorType { networkTimeout, authFailed, parseFailed, serviceUnavailable, emptyResult }
+
+class AiRecognizeItem {
+  final String number;
+  final String playTypeCode;
+  final String playTypeName;
+  final double multiplier;
+  final int lotteryType;
+  final double confidence;
+
+  const AiRecognizeItem({
+    required this.number,
+    required this.playTypeCode,
+    required this.playTypeName,
+    this.multiplier = 1.0,
+    this.lotteryType = 1,
+    this.confidence = 1.0,
+  });
+
+  factory AiRecognizeItem.fromJson(Map<String, dynamic> json) {
+    return AiRecognizeItem(
+      number: (json['number'] ?? '').toString().trim(),
+      playTypeCode: (json['playTypeCode'] ?? json['playType'] ?? '').toString().trim(),
+      playTypeName: (json['playTypeName'] ?? json['playName'] ?? '').toString().trim(),
+      multiplier: (json['multiplier'] as num?)?.toDouble() ?? 1.0,
+      lotteryType: (json['lotteryType'] as num?)?.toInt() ?? 1,
+      confidence: (json['confidence'] as num?)?.toDouble() ?? 1.0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'number': number,
+    'playTypeCode': playTypeCode,
+    'playTypeName': playTypeName,
+    'multiplier': multiplier,
+    'lotteryType': lotteryType,
+    'confidence': confidence,
+  };
+}
+
+class AiRawResponse {
+  final String rawText;
+  final List<AiRecognizeItem> items;
+
+  const AiRawResponse({required this.rawText, required this.items});
+}
+
+class AiValidationResult {
+  final List<ParsedItem> validItems;
+  final int filteredCount;
+  final bool truncated;
+
+  const AiValidationResult({
+    required this.validItems,
+    this.filteredCount = 0,
+    this.truncated = false,
+  });
+}
+
+class AiRecognizeResult {
+  final List<ParsedItem> items;
+  final AiRecognizeState state;
+  final AiErrorType? errorType;
+  final String? errorMsg;
+  final Duration duration;
+
+  const AiRecognizeResult({
+    required this.items,
+    required this.state,
+    this.errorType,
+    this.errorMsg,
+    this.duration = Duration.zero,
+  });
+}
+
+class AiConfig {
+  final String? apiKey;
+  final String model;
+  final bool enabled;
+  final int timeoutSeconds;
+
+  const AiConfig({
+    this.apiKey,
+    this.model = 'deepseek-chat',
+    this.enabled = false,
+    this.timeoutSeconds = 30,
+  });
+
+  AiConfig copyWith({
+    String? apiKey,
+    String? model,
+    bool? enabled,
+    int? timeoutSeconds,
+  }) {
+    return AiConfig(
+      apiKey: apiKey ?? this.apiKey,
+      model: model ?? this.model,
+      enabled: enabled ?? this.enabled,
+      timeoutSeconds: timeoutSeconds ?? this.timeoutSeconds,
+    );
+  }
+}
+
+class AiRecognizeException implements Exception {
+  final AiErrorType errorType;
+  final String message;
+
+  const AiRecognizeException(this.errorType, this.message);
+
+  @override
+  String toString() => 'AiRecognizeException($errorType): $message';
+}

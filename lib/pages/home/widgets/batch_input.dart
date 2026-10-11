@@ -4,7 +4,9 @@ import '../../../core/theme/app_theme.dart';
 class BatchInput extends StatelessWidget {
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
-  const BatchInput({super.key, required this.controller, required this.onChanged});
+  final VoidCallback? onAiRecognize;
+  final bool isAiProcessing;
+  const BatchInput({super.key, required this.controller, required this.onChanged, this.onAiRecognize, this.isAiProcessing = false});
 
   void _showExamples(BuildContext context) {
     showModalBottomSheet(
@@ -214,6 +216,26 @@ class BatchInput extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           const Text('提示：每行一条或用分隔符拆分，双飞、跨度等整行不拆分', style: TextStyle(fontSize: 11, color: AppColors.textLight)),
+          if (onAiRecognize != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: (isAiProcessing || controller.text.trim().isEmpty) ? null : onAiRecognize,
+                icon: isAiProcessing
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.auto_awesome, size: 16),
+                label: Text(isAiProcessing ? 'AI识别中...' : 'AI识别', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF6366F1),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  elevation: 0,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

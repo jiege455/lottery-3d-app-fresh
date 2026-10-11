@@ -17,6 +17,10 @@ import '../../widgets/toast.dart';
 import '../../core/constants/play_types.dart';
 import '../../services/check_service.dart';
 import '../custom_rule/custom_rule_manage_page.dart';
+import '../../services/ai/ai_recognize_coordinator.dart';
+import '../../services/ai/ai_recognize_models.dart';
+import '../../providers/ai_config_provider.dart';
+import '../manage/widgets/ai_settings_page.dart';
 
 class EntryPage extends StatefulWidget {
   const EntryPage({super.key});
@@ -33,6 +37,7 @@ class _EntryPageState extends State<EntryPage> {
   Timer? _debounce;
   bool _saveToBoth = false;
   bool _syncedMultiplier = false;
+  final AiRecognizeCoordinator _aiCoordinator = AiRecognizeCoordinator();
 
   @override
   void initState() {
@@ -111,7 +116,113 @@ class _EntryPageState extends State<EntryPage> {
           _parsedItems = PlayTypeExpander.convertItems(_parsedItems, singleBaseAmount: singleBaseAmount);
         }
       });
+      // AI兜底：规则解析结果为空且已配置AI时自动触发
+      if (_parsedItems.isEmpty && value.trim().isNotEmpty) {
+        _tryAutoFallback(value);
+      }
     });
+  }
+
+  Future<void> _tryAutoFallback(String input) async {
+    try {
+      final aiConfig = Provider.of<AiConfigProvider>(context, listen: false);
+      if (!aiConfig.isEnabled || !aiConfig.hasApiKey || _aiCoordinator.isProcessing) return;
+
+      final settings = Provider.of<SettingsProvider>(context, listen: false);
+      final result = await _aiCoordinator.recognize(
+        input: input,
+        apiKey: aiConfig.apiKeyForRequest!,
+        trigger: AiTriggerType.autoFallback,
+        model: aiConfig.model,
+        forcePlayType: _selectedPlayType == 'auto' ? null : _selectedPlayType,
+        timeoutSeconds: aiConfig.timeoutSeconds,
+        lotteryType: settings.defaultLotteryType,
+      );
+
+      if (!mounted || result.isEmpty) return;
+
+      final perBetAmount = double.tryParse(_multiplierController.text) ?? 2.0;
+      setState(() {
+        _parsedItems = result;
+        for (final item in _parsedItems) {
+          item.baseAmount = settings.getPlayTypeAmount(item.playType);
+          if (!item.isMultiplierCustomized && (item.multiplier - 1.0).abs() < 0.001) {
+            item.multiplier = item.baseAmount > 0 ? perBetAmount / item.baseAmount : 1.0;
+          }
+        }
+        if (settings.autoConvertToSingle) {
+          final singleBaseAmount = settings.getPlayTypeAmount('single');
+          _parsedItems = PlayTypeExpander.convertItems(_parsedItems, singleBaseAmount: singleBaseAmount);
+        }
+      });
+    } catch (e) {
+      print('AI auto fallback error: $e');
+    }
+  }
+
+  Future<void> _onAiRecognize() async {
+    final input = _inputController.text.trim();
+    if (input.isEmpty) return;
+
+    final aiConfig = Provider.of<AiConfigProvider>(context, listen: false);
+    if (!aiConfig.hasApiKey) {
+      showDialog(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('需要配置AI'),
+        content: const Text('请先配置DeepSeek API Key后才能使用AI识别功能'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          ElevatedButton(
+            onPressed: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => const AiSettingsPage())); },
+            child: const Text('去设置'),
+          ),
+        ],
+      ));
+      return;
+    }
+    if (!aiConfig.isEnabled) {
+      ToastUtil.warning(context, 'AI识别未启用，请在管理页设置中开启');
+      return;
+    }
+    if (_aiCoordinator.isProcessing) return;
+
+    setState(() {});
+
+    final settings = Provider.of<SettingsProvider>(context, listen: false);
+    final result = await _aiCoordinator.recognize(
+      input: input,
+      apiKey: aiConfig.apiKeyForRequest!,
+      trigger: AiTriggerType.manual,
+      model: aiConfig.model,
+      forcePlayType: _selectedPlayType == 'auto' ? null : _selectedPlayType,
+      timeoutSeconds: aiConfig.timeoutSeconds,
+      lotteryType: settings.defaultLotteryType,
+    );
+
+    if (!mounted) return;
+
+    if (result.isEmpty) {
+      setState(() {});
+      if (_aiCoordinator.lastErrorMsg != null) {
+        ToastUtil.warning(context, _aiCoordinator.lastErrorMsg!);
+      }
+      return;
+    }
+
+    final perBetAmount = double.tryParse(_multiplierController.text) ?? 2.0;
+    setState(() {
+      _parsedItems = result;
+      for (final item in _parsedItems) {
+        item.baseAmount = settings.getPlayTypeAmount(item.playType);
+        if (!item.isMultiplierCustomized && (item.multiplier - 1.0).abs() < 0.001) {
+          item.multiplier = item.baseAmount > 0 ? perBetAmount / item.baseAmount : 1.0;
+        }
+      }
+      if (settings.autoConvertToSingle) {
+        final singleBaseAmount = settings.getPlayTypeAmount('single');
+        _parsedItems = PlayTypeExpander.convertItems(_parsedItems, singleBaseAmount: singleBaseAmount);
+      }
+    });
+    ToastUtil.success(context, 'AI识别成功，识别到${result.length}条');
   }
 
   int get _totalBetCount => _parsedItems.length;
@@ -321,7 +432,7 @@ class _EntryPageState extends State<EntryPage> {
             const SizedBox(height: 4),
             // 福彩3D/排列三切换按钮，放在输入框正上方
             _buildLotterySwitcher(),
-            BatchInput(controller: _inputController, onChanged: _onInputChanged),
+            BatchInput(controller: _inputController, onChanged: _onInputChanged, onAiRecognize: _onAiRecognize, isAiProcessing: _aiCoordinator.isProcessing),
             const SizedBox(height: 4),
             _buildMultiplierSection(),
             const SizedBox(height: 12),

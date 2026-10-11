@@ -251,21 +251,50 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
   }
 
+  /// 按号码+玩法+彩种合并相同条目，倍数累加
+  List<Map<String, dynamic>> _mergeByNumberKey(
+      List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
+    final mergeMap = <String, Map<String, dynamic>>{};
+    for (final bet in exportBets) {
+      final mult = exportMultipliers[bet.id] ?? 0;
+      if (mult <= 0.001) continue;
+      final key = '${bet.number}_${bet.playType}_${bet.lotteryType}';
+      final existing = mergeMap[key];
+      if (existing != null) {
+        existing['mergedMult'] = (existing['mergedMult'] as double) + mult;
+      } else {
+        mergeMap[key] = {
+          'number': bet.number,
+          'playTypeName': bet.playTypeName,
+          'lotteryType': bet.lotteryType,
+          'baseAmount': bet.baseAmount,
+          'mergedMult': mult,
+        };
+      }
+    }
+    return mergeMap.values.toList();
+  }
+
   /// 构建导出文本内容（按彩种+倍数分组，号码行加福/体前缀）
   /// 末尾自动追加总合计行
   String _buildExportText(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
+    // 合并相同号码的倍数（同彩种+同玩法+同号码）
+    final mergedEntries = _mergeByNumberKey(exportBets, exportMultipliers);
+
     // 按 (lotteryType, multValue) 分组
     final groups = <String, List<String>>{};
     final groupAmounts = <String, double>{};
     double totalAmount = 0;
     int totalCount = 0;
-    for (final bet in exportBets) {
-      final mult = exportMultipliers[bet.id] ?? 0;
-      if (mult <= 0.001) continue;
-      final key = '${bet.lotteryType}_$mult';
-      groups.putIfAbsent(key, () => []).add(bet.number);
-      groupAmounts[key] = (groupAmounts[key] ?? 0) + mult * bet.baseAmount;
-      totalAmount += mult * bet.baseAmount;
+    for (final entry in mergedEntries) {
+      final mult = entry['mergedMult'] as double;
+      final lotteryType = entry['lotteryType'] as int;
+      final number = entry['number'] as String;
+      final baseAmount = entry['baseAmount'] as double;
+      final key = '${lotteryType}_$mult';
+      groups.putIfAbsent(key, () => []).add(number);
+      groupAmounts[key] = (groupAmounts[key] ?? 0) + mult * baseAmount;
+      totalAmount += mult * baseAmount;
       totalCount++;
     }
 
@@ -306,15 +335,19 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   /// 构建CSV格式导出内容
   /// 末尾自动追加合计行
   String _buildExportCsv(List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
+    // 合并相同号码的倍数（同彩种+同玩法+同号码）
+    final mergedEntries = _mergeByNumberKey(exportBets, exportMultipliers);
+
     // 表头4列：号码、玩法、提取倍数、金额
     final lines = <String>['号码,玩法,提取倍数,金额'];
     double totalMult = 0;
     double totalAmount = 0;
-    for (final bet in exportBets) {
-      final mult = exportMultipliers[bet.id] ?? 0;
+    for (final entry in mergedEntries) {
+      final mult = entry['mergedMult'] as double;
       if (mult > 0.001) {
-        final amount = mult * bet.baseAmount;
-        lines.add('${bet.number},${bet.playTypeName},${_fmtMult(mult)},${amount.toStringAsFixed(2)}');
+        final baseAmount = entry['baseAmount'] as double;
+        final amount = mult * baseAmount;
+        lines.add('${entry['number']},${entry['playTypeName']},${_fmtMult(mult)},${amount.toStringAsFixed(2)}');
         totalMult += mult;
         totalAmount += amount;
       }
