@@ -64,6 +64,7 @@ class AiRecognizeCoordinator {
     _state = AiRecognizeState.loading;
     _lastErrorType = null;
     _lastErrorMsg = null;
+    _lastFilterInfo = null;
 
     try {
       if (input.trim().isEmpty) {

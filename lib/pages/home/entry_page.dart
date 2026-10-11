@@ -723,7 +723,7 @@ class _EntryPageState extends State<EntryPage> {
   }
 
   bool _isBaoziNumber(String number) {
-    return number.length == 3 && number[0] == number[1] && number[1] == number[2];
+    return number.length == 3 && RegExp(r'^\d{3}$').hasMatch(number) && number[0] == number[1] && number[1] == number[2];
   }
 
   List<BetRecord> _expandSingleToGroup(ParsedItem item, int lotteryType, String batchId, SettingsProvider settings) {
