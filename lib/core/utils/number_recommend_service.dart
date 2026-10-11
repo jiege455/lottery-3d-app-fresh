@@ -79,7 +79,7 @@ class NumberRecommendService {
 
     final endTime = lotteryPrefix == '福' ? '15' : '25';
 
-    return '$lotteryPrefix【21:$endTime分 准时封盘】
+    return '''$lotteryPrefix【21:$endTime分 准时封盘】
 第$period期内部推荐VIP 码
 三胆：$sanDanVal
 双飞：$sfStr
@@ -92,6 +92,6 @@ $notesStr
 ⋯♡⋯⋯⋯♡⋯⋯⋯♡⋯
 ⋯♡⋯⋯⋯♡⋯⋯⋯♡⋯
 $paymentInfo
-$footer';
+$footer''';
   }
 }
