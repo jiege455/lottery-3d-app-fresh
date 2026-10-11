@@ -5,6 +5,9 @@ on:
     branches: [ master, main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build APK
@@ -14,6 +17,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: true
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -90,6 +96,102 @@ jobs:
             cat android/key.properties | sed 's/Password=.*/Password=***/'
           fi
 
+      - name: Bump build number
+        run: |
+          CURRENT=$(grep -E '^version:' pubspec.yaml | head -1 | sed 's/version:[[:space:]]*//')
+          echo "Current version: $CURRENT"
+          NAME="${CURRENT%%+*}"
+          BUILD="${CURRENT##*+}"
+          case "$BUILD" in
+            ''|*[!0-9]*) BUILD=0 ;;
+          esac
+          NEW_BUILD=$((BUILD + 1))
+          if [ -z "$NAME" ]; then
+            echo "ERROR: failed to parse version name"; exit 1
+          fi
+          sed -i "s/^version:.*/version: ${NAME}+${NEW_BUILD}/" pubspec.yaml
+          echo "VERSION_NAME=${NAME}" >> "$GITHUB_ENV"
+          echo "VERSION_BUILD=${NEW_BUILD}" >> "$GITHUB_ENV"
+          echo "Bumped build number: $BUILD -> $NEW_BUILD (version ${NAME}+${NEW_BUILD})"
+
+      - name: Generate build info
+        run: |
+          SHORT_HASH=$(git rev-parse --short=7 HEAD 2>/dev/null || echo "unknown")
+          BUILD_TIME=$(date -u -d '+8 hours' '+%Y-%m-%d %H:%M' 2>/dev/null || date -u '+%Y-%m-%d %H:%M')
+          cat > lib/core/constants/build_info.dart <<EOF
+          // 本文件由 CI 构建自动生成，请勿手工修改；本地默认值供开发构建使用。
+          class BuildInfo {
+            static const String versionName = '${VERSION_NAME}';
+            static const String buildNumber = '${VERSION_BUILD}';
+            static const String commitShortHash = '${SHORT_HASH}';
+            static const String buildTime = '${BUILD_TIME}';
+          }
+          EOF
+          echo "Build info generated: v${VERSION_NAME}+${VERSION_BUILD} | ${SHORT_HASH} | ${BUILD_TIME}"
+
+      - name: Generate changelog data
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess, datetime
+
+          version = f"{os.environ['VERSION_NAME']}+{os.environ['VERSION_BUILD']}"
+          build_time = (datetime.datetime.utcnow() + datetime.timedelta(hours=8)).strftime('%Y-%m-%d %H:%M')
+
+          summary = ""
+          try:
+              with open('CHANGELOG.md', encoding='utf-8') as f:
+                  text = f.read()
+              m = re.search(r'^## \[' + re.escape(version) + r'\][^\n]*\n(.*?)(?=^## \[|\Z)', text, re.M | re.S)
+              if m:
+                  lines = [ln.strip() for ln in m.group(1).splitlines() if ln.strip()]
+                  summary = ' '.join(lines)
+          except Exception:
+              pass
+
+          if not summary:
+              try:
+                  summary = subprocess.check_output(['git', 'log', '-1', '--pretty=%s'], text=True).strip()
+              except Exception:
+                  summary = ""
+
+          if not summary:
+              summary = "本次构建更新内容暂无"
+
+          summary = re.sub(r'\s+', ' ', summary).strip()[:200]
+          summary = re.sub(r'(ghp_[A-Za-z0-9]+|sk-[A-Za-z0-9]+|[\w\.\-]+@[\w\.\-]+\.[A-Za-z]{2,})', '***', summary)
+
+          path = 'lib/core/constants/changelog_data.dart'
+          try:
+              with open(path, encoding='utf-8') as f:
+                  content = f.read()
+          except Exception:
+              content = ''
+
+          m2 = re.search(r'static const List<Map<String, String>> entries = \[(.*?)\];', content, re.S)
+          existing_raw = m2.group(1).strip() if m2 else ""
+          existing_raw = re.sub(r"\{\s*'version':\s*'" + re.escape(version) + r"'.*?\},\s*", '', existing_raw, flags=re.S)
+
+          safe_summary = summary.replace('\\', '\\\\').replace("'", "\\'")
+          new_entry = "    {\n      'version': '%s',\n      'buildTime': '%s',\n      'summary': '%s',\n    }," % (version, build_time, safe_summary)
+
+          body = "\n" + new_entry + ("\n" + existing_raw + "\n  " if existing_raw else "\n  ")
+
+          entries_found = re.findall(r"\{\s*'version':.*?\},", body, re.S)
+          if len(entries_found) > 500:
+              body = "\n" + "".join(entries_found[:500]) + "\n  "
+
+          new_block = "static const List<Map<String, String>> entries = [" + body + "];"
+          if m2:
+              content = content[:m2.start()] + new_block + content[m2.end():]
+          else:
+              content = re.sub(r'static const List<Map<String, String>> entries = \[.*?\];', new_block, content, flags=re.S)
+
+          with open(path, 'w', encoding='utf-8') as f:
+              f.write(content)
+
+          print(f"Changelog updated: {version} @ {build_time}, entries={len(entries_found)}, summary={summary[:60]}")
+          PY
+
       - name: Get dependencies
         run: |
           rm -f pubspec.lock
@@ -148,3 +250,15 @@ jobs:
             android/.gradle/daemon/*.out.log
           retention-days: 7
           if-no-files-found: ignore
+      - name: Commit version files
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add pubspec.yaml lib/core/constants/build_info.dart lib/core/constants/changelog_data.dart
+          if git diff --cached --quiet; then
+            echo "No version changes to commit"
+          else
+            git commit -m "chore: 自动更新构建号与版本信息 [skip ci]" || true
+            git push || echo "WARNING: push failed; build artifacts remain valid"
+          fi

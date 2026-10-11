@@ -17,6 +17,7 @@ import 'widgets/play_type_amount_settings.dart';
 import 'widgets/quick_amount_settings.dart';
 import '../custom_rule/custom_rule_manage_page.dart';
 import 'widgets/ai_settings_page.dart';
+import 'widgets/version_info_widget.dart';
 
 class ManagePage extends StatefulWidget {
   const ManagePage({super.key});
@@ -38,6 +39,7 @@ class _ManagePageState extends State<ManagePage> {
           const SizedBox(height: 16),
           _buildActionCards(context),
           const SizedBox(height: 20),
+          const VersionInfoWidget(),
         ],
       ),
     ));

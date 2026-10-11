@@ -1,0 +1,30 @@
+import '../../models/changelog_entry.dart';
+
+class ChangelogData {
+  // >>> CI-GENERATED ENTRIES BEGIN
+  static const List<Map<String, String>> entries = [
+    {
+      'version': '8.0.0+7',
+      'buildTime': '2026-10-12 14:30',
+      'summary': '1. 新增DeepSeek AI识别功能；2. 倍数提取支持同号码合并累加',
+    },
+  ];
+  // >>> CI-GENERATED ENTRIES END
+
+  static List<ChangelogEntry> get parsedEntries {
+    try {
+      if (entries.isEmpty) return [];
+      final list = entries.map((e) => ChangelogEntry.fromMap(e)).toList();
+      list.sort((a, b) => _extractBuildNumber(b.entryVersion) - _extractBuildNumber(a.entryVersion));
+      return list;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static int _extractBuildNumber(String version) {
+    final idx = version.indexOf('+');
+    if (idx < 0) return int.tryParse(version.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+    return int.tryParse(version.substring(idx + 1).trim()) ?? 0;
+  }
+}
