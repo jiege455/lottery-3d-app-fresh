@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+
 import '../constants/play_types.dart';
 import 'batch_parser.dart';
 import 'keyword_scan_result.dart';
@@ -8,6 +8,7 @@ class KeywordRuleScanner {
   static final RegExp _gongRegex = RegExp(r'共\s*(\d+(?:\.\d+)?)');
   static final RegExp _numberRegex = RegExp(r'\d{2,}');
   static final RegExp _separatorRegex = RegExp(r'[\s,，、;；|]+');
+  static final RegExp _feiContextRegex = RegExp(r'[\d\s,，、;；|]');
 
   static const Set<String> _nonTermChars = {
     '机', '天', '镖', '行', '速', '船', '翔', '跃', '奔',
@@ -158,7 +159,7 @@ class KeywordRuleScanner {
         if (i > 0 && input[i - 1] == '双') continue;
         if (i + 1 < input.length) {
           final nextChar = input[i + 1];
-          if (RegExp(r'[\d\s,，、;；|]').hasMatch(nextChar)) {
+          if (_feiContextRegex.hasMatch(nextChar)) {
             return true;
           }
           if (!_nonTermChars.contains(nextChar)) {
@@ -182,7 +183,7 @@ class KeywordRuleScanner {
         }
         if (i + 1 < input.length) {
           final nextChar = input[i + 1];
-          if (RegExp(r'[\d\s,，、;；|]').hasMatch(nextChar) || !_nonTermChars.contains(nextChar)) {
+          if (_feiContextRegex.hasMatch(nextChar) || !_nonTermChars.contains(nextChar)) {
             buffer.write(' ');
             continue;
           }

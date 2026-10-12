@@ -20,6 +20,8 @@ class ChineseSlangPreprocessor {
     '雪', '雨', '云', '霞', '虹', '光', '箭', '刀',
   };
 
+  static final RegExp _feiContextRegex = RegExp(r'[\d\s,，、;；|]');
+
   static String translate(String text) {
     return translateWithDiagnostics(text).normalizedText;
   }
@@ -53,7 +55,7 @@ class ChineseSlangPreprocessor {
         bool isTermContext = false;
         if (i + 1 < result.length) {
           final nextChar = result[i + 1];
-          if (RegExp(r'[\d\s,，、;；|]').hasMatch(nextChar) || !_feiNonTermChars.contains(nextChar)) {
+          if (_feiContextRegex.hasMatch(nextChar) || !_feiNonTermChars.contains(nextChar)) {
             isTermContext = true;
           }
         } else {

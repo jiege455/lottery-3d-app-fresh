@@ -6,7 +6,7 @@ import 'package:lottery_3d_app/services/ai/few_shot_example_store.dart';
 import 'package:lottery_3d_app/core/utils/chinese_slang_preprocessor.dart';
 import 'package:lottery_3d_app/core/utils/keyword_rule_scanner.dart';
 import 'package:lottery_3d_app/core/utils/batch_parser.dart';
-import 'package:lottery_3d_app/core/constants/play_types.dart';
+
 import 'package:flutter/material.dart';
 
 void main() {
