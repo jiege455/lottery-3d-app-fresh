@@ -376,7 +376,7 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
                       Expanded(
                         flex: 2,
                         child: Text(
-                          bet.exportedMultiplier.toStringAsFixed(1),
+                          _fmtMult(bet.exportedMultiplier),
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 13, color: AppColors.danger),
                         ),

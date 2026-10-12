@@ -27,6 +27,13 @@ class _OcrPreviewPageState extends State<OcrPreviewPage> {
   List<ParsedItem> _parsedItems = [];
   bool _isParsing = false;
 
+  String _fmtMult(double v) {
+    if (v == v.roundToDouble()) return v.toInt().toString();
+    final s1 = v.toStringAsFixed(1);
+    if (double.parse(s1) == v) return s1;
+    return v.toStringAsFixed(2);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -69,7 +76,7 @@ class _OcrPreviewPageState extends State<OcrPreviewPage> {
       }
       if (item.multiplier != 1.0) {
         sb.write('x');
-        sb.write(item.multiplier.toStringAsFixed(1));
+        sb.write(_fmtMult(item.multiplier));
       }
     }
     _textController.text = sb.toString();

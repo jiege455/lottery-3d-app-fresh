@@ -18,6 +18,13 @@ class _CustomFormatDialogState extends State<CustomFormatDialog> {
   List<CustomFormatRule> _rules = [];
   bool _isLoading = true;
 
+  String _fmtMult(double v) {
+    if (v == v.roundToDouble()) return v.toInt().toString();
+    final s1 = v.toStringAsFixed(1);
+    if (double.parse(s1) == v) return s1;
+    return v.toStringAsFixed(2);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -305,6 +312,13 @@ class _CustomFormatEditDialogState extends State<_CustomFormatEditDialog> {
   late final TextEditingController _multiplierController;
   String _selectedPlayType = 'single';
   String? _errorText;
+
+  String _fmtMult(double v) {
+    if (v == v.roundToDouble()) return v.toInt().toString();
+    final s1 = v.toStringAsFixed(1);
+    if (double.parse(s1) == v) return s1;
+    return v.toStringAsFixed(2);
+  }
 
   // 按类别分组的玩法列表
   late final Map<String, List<PlayTypeConfig>> _groupedPlayTypes;
@@ -664,7 +678,7 @@ class _CustomFormatEditDialogState extends State<_CustomFormatEditDialog> {
                 if (result != null) ...[
                   const Spacer(),
                   Text(
-                    '→ ${result.playTypeName} ${result.multiplier.toStringAsFixed(1)}倍',
+                    '→ ${result.playTypeName} ${_fmtMult(result.multiplier)}倍',
                     style: TextStyle(
                       fontSize: 12,
                       color: PlayTypes.getByCode(result.playType)?.color ?? AppColors.primary,
