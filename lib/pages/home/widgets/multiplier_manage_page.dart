@@ -80,7 +80,7 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
         return false;
       }
       if (value > _getRemaining(bet)) {
-        ToastUtil.warning(context, '号码 ${bet.number} 的导出倍数不能超过剩余 ${_getRemaining(bet).toStringAsFixed(1)} 倍');
+        ToastUtil.warning(context, '号码 ${bet.number} 的导出倍数不能超过剩余 ${_fmtMult(_getRemaining(bet))} 倍');
         return false;
       }
     }

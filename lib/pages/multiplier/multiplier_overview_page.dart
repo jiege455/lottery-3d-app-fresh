@@ -240,9 +240,10 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   /// 判断某条记录是否已完全导出（剩余倍数接近0）
   bool _isFullyExported(BetRecord bet) => bet.remainingMultiplier <= 0.001;
 
-  /// 计算本次提取倍数 = 剩余 - 设置留下（最小为0）
+  /// 计算本次提取倍数 = (剩余 - 设置留下) floor 到 0.5 档（最小为0）
   double _calcExportMultiplier(BetRecord bet) {
-    return (bet.remainingMultiplier - _batchKeepMultiplier).clamp(0.0, bet.remainingMultiplier) as double;
+  final raw = (bet.remainingMultiplier - _batchKeepMultiplier).clamp(0.0, bet.remainingMultiplier);
+  return (raw * 2.0).floorToDouble() / 2.0;
   }
 
   /// 格式化倍数显示：整数显示整数，1位小数显示1位，2位小数显示2位
