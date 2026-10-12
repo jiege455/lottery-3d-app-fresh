@@ -251,6 +251,23 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
   }
 
+  /// 玩法名称转简称
+  String _playTypeAbbr(String playTypeName) {
+    if (playTypeName.startsWith('直选')) return '直';
+    if (playTypeName.startsWith('组三') || playTypeName.startsWith('组六')) return '组';
+    if (playTypeName.startsWith('独胆')) return '独';
+    if (playTypeName.contains('定位')) return '定';
+    if (playTypeName.startsWith('双飞')) return '飞';
+    if (playTypeName.startsWith('跨度')) return '跨';
+    if (playTypeName.startsWith('和数')) return '和';
+    if (playTypeName.startsWith('大小')) return '大';
+    if (playTypeName.startsWith('复式')) return '复';
+    if (playTypeName.startsWith('转圈')) return '转';
+    if (playTypeName.startsWith('沾边')) return '沾';
+    if (playTypeName.startsWith('胆拖')) return '胆';
+    return playTypeName.isNotEmpty ? playTypeName[0] : '?';
+  }
+
   /// 按号码+玩法+彩种合并相同条目，倍数累加
   List<Map<String, dynamic>> _mergeByNumberKey(
       List<BetRecord> exportBets, Map<int, double> exportMultipliers) {
@@ -284,18 +301,19 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     // 按 (lotteryType, multValue) 分组
     final groups = <String, List<String>>{};
     final groupAmounts = <String, double>{};
+    final groupPlayAbbrs = <String, Set<String>>{};
     double totalAmount = 0;
-    int totalCount = 0;
     for (final entry in mergedEntries) {
       final mult = entry['mergedMult'] as double;
       final lotteryType = entry['lotteryType'] as int;
       final number = entry['number'] as String;
       final baseAmount = entry['baseAmount'] as double;
+      final playTypeName = entry['playTypeName'] as String;
       final key = '${lotteryType}_$mult';
       groups.putIfAbsent(key, () => []).add(number);
       groupAmounts[key] = (groupAmounts[key] ?? 0) + mult * baseAmount;
+      groupPlayAbbrs.putIfAbsent(key, () => <String>{}).add(_playTypeAbbr(playTypeName));
       totalAmount += mult * baseAmount;
-      totalCount++;
     }
 
     // 排序：福彩优先，倍数从高到低
@@ -316,18 +334,18 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       final mult = double.parse(parts[1]);
       final numbers = groups[key]!;
       final multStr = _fmtMult(mult);
-      final count = numbers.length;
       final prefix = lotteryType == 1 ? '福' : '体';
+      final playAbbrs = groupPlayAbbrs[key]!.join();
 
       for (var i = 0; i < numbers.length; i += 5) {
         final end = (i + 5).clamp(0, numbers.length);
         lines.add(numbers.sublist(i, end).join(' '));
       }
-      lines.add('$prefix${multStr}倍×$count注  金额 ${groupAmounts[key]!.toStringAsFixed(0)}');
+      lines.add('$prefix$multStr倍$playAbbrs  共 ${groupAmounts[key]!.toStringAsFixed(0)}米');
       lines.add('');
     }
 
-    lines.add('总合计：金额 ${totalAmount.toStringAsFixed(0)} 元  共${totalCount}注');
+    lines.add('总合计： ${totalAmount.toStringAsFixed(0)} 米');
 
     return lines.join('\n');
   }
