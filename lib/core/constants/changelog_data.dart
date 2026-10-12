@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+16',
+      'buildTime': '2026-10-12 16:44',
+      'summary': 'Merge branch \'main\' of github.com:jiege455/lottery-3d-app-fresh',
+    },
+{
       'version': '8.0.0+15',
       'buildTime': '2026-10-12 15:34',
       'summary': 'feat: AI关键词识别三层递进架构（方案D）',
