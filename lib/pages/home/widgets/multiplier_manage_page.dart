@@ -28,6 +28,13 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
   // 导出操作是否正在进行中，用于防止重复点击导致数据重复累加
   bool _isExporting = false;
 
+  String _fmtMult(double value) {
+    if (value == value.roundToDouble()) return value.toInt().toString();
+    final s1 = value.toStringAsFixed(1);
+    if (double.parse(s1) == value) return s1;
+    return value.toStringAsFixed(2);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -110,7 +117,7 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
       final amount = exportMult * bet.baseAmount;
       totalExportAmount += amount;
       lines.add(
-        '  ${_padLeft((i + 1).toString(), 6)} ${_padRight(bet.number, 16)} ${_padRight(bet.playTypeName, 12)} ${_padLeft(bet.multiplier.toStringAsFixed(1), 8)} ${_padLeft(exportMult.toStringAsFixed(1), 10)} ${_padLeft(remaining.toStringAsFixed(1), 8)}',
+        '  ${_padLeft((i + 1).toString(), 6)} ${_padRight(bet.number, 16)} ${_padRight(bet.playTypeName, 12)} ${_padLeft(_fmtMult(bet.multiplier), 8)} ${_padLeft(_fmtMult(exportMult), 10)} ${_padLeft(_fmtMult(remaining), 8)}',
       );
     }
 
@@ -283,8 +290,8 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
                 _buildStatItem('总记录', '$totalRecords 条'),
-                _buildStatItem('总倍数', totalMultiplier.toStringAsFixed(1)),
-                _buildStatItem('剩余倍数', totalRemaining.toStringAsFixed(1)),
+                _buildStatItem('总倍数', _fmtMult(totalMultiplier)),
+                _buildStatItem('剩余倍数', _fmtMult(totalRemaining)),
               ],
             ),
           ),
@@ -360,7 +367,7 @@ class _MultiplierManagePageState extends State<MultiplierManagePage> {
                       Expanded(
                         flex: 2,
                         child: Text(
-                          bet.multiplier.toStringAsFixed(1),
+                          _fmtMult(bet.multiplier),
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 13, color: AppColors.textPrimary, fontWeight: FontWeight.w600),
                         ),

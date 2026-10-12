@@ -121,8 +121,10 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
   }
 
   String _fmtMult(double v) {
-    final s = v.toStringAsFixed(1);
-    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
+    if (v == v.roundToDouble()) return v.toInt().toString();
+    final s1 = v.toStringAsFixed(1);
+    if (double.parse(s1) == v) return s1;
+    return v.toStringAsFixed(2);
   }
 
   String _exportModeLabel(String mode) {

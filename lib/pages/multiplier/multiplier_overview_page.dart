@@ -245,10 +245,12 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return (bet.remainingMultiplier - _batchKeepMultiplier).clamp(0.0, bet.remainingMultiplier) as double;
   }
 
-  /// 格式化倍数显示：整数显示整数，小数显示1位小数（去掉末尾无意义的0）
+  /// 格式化倍数显示：整数显示整数，1位小数显示1位，2位小数显示2位
   String _fmtMult(double value) {
-    final s = value.toStringAsFixed(1);
-    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
+    if (value == value.roundToDouble()) return value.toInt().toString();
+    final s1 = value.toStringAsFixed(1);
+    if (double.parse(s1) == value) return s1;
+    return value.toStringAsFixed(2);
   }
 
   /// 玩法名称转简称
