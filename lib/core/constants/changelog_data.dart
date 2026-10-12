@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+18',
+      'buildTime': '2026-10-13 00:25',
+      'summary': 'fix: 倍数显示精度修复补全 - 3处遗漏的toStringAsFixed(1)',
+    },
+{
       'version': '8.0.0+17',
       'buildTime': '2026-10-12 23:30',
       'summary': 'feat: 倍数提取导出TXT格式改造',
