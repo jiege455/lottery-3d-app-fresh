@@ -1,4 +1,5 @@
 import '../../core/utils/batch_parser.dart';
+import '../../core/utils/slang_normalize_result.dart';
 
 enum AiRecognizeState { idle, loading, success, failed }
 
@@ -47,19 +48,28 @@ class AiRecognizeItem {
 class AiRawResponse {
   final String rawText;
   final List<AiRecognizeItem> items;
+  final int truncatedChars;
+  final List<SlangHit> slangHits;
 
-  const AiRawResponse({required this.rawText, required this.items});
+  const AiRawResponse({
+    required this.rawText,
+    required this.items,
+    this.truncatedChars = 0,
+    this.slangHits = const [],
+  });
 }
 
 class AiValidationResult {
   final List<ParsedItem> validItems;
   final int filteredCount;
   final bool truncated;
+  final int lowConfidenceCount;
 
   const AiValidationResult({
     required this.validItems,
     this.filteredCount = 0,
     this.truncated = false,
+    this.lowConfidenceCount = 0,
   });
 }
 

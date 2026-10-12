@@ -140,6 +140,12 @@ class AiRecognizeCoordinator {
       if (validationResult.truncated) {
         parts.add('已截断至${validationResult.validItems.length}条');
       }
+      if (validationResult.lowConfidenceCount > 0) {
+        parts.add('${validationResult.lowConfidenceCount}条识别结果置信度较低，请核对');
+      }
+      if (rawResponse.truncatedChars > 0) {
+        parts.add('输入过长，已截断后${rawResponse.truncatedChars}字符，如需识别全部内容请分段输入');
+      }
       _lastFilterInfo = parts.isEmpty ? null : parts.join('；');
       AiRecognizeLogger.log(
         trigger: trigger,

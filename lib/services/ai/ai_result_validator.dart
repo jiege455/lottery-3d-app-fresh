@@ -1,5 +1,6 @@
 import '../../core/constants/play_types.dart';
 import '../../core/utils/batch_parser.dart';
+import 'ai_confidence_config.dart';
 import 'ai_recognize_models.dart';
 
 class AiResultValidator {
@@ -9,6 +10,8 @@ class AiResultValidator {
     required List<AiRecognizeItem> items,
     int lotteryType = 1,
   }) {
+    final lowConfidenceCount = _countLowConfidence(items);
+
     final validItems = <ParsedItem>[];
     int filteredCount = 0;
     bool truncated = false;
@@ -61,7 +64,17 @@ class AiResultValidator {
       validItems: validItems,
       filteredCount: filteredCount,
       truncated: truncated,
+      lowConfidenceCount: lowConfidenceCount,
     );
+  }
+
+  static int _countLowConfidence(List<AiRecognizeItem> items) {
+    int count = 0;
+    for (final item in items) {
+      if (AiConfidenceConfig.isAbnormal(item.confidence)) continue;
+      if (AiConfidenceConfig.isLowConfidence(item.confidence)) count++;
+    }
+    return count;
   }
 
   static String _normalizeNumber(String number, String playTypeCode) {
