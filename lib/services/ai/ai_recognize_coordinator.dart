@@ -147,6 +147,9 @@ class AiRecognizeCoordinator {
         parts.add('输入过长，已截断后${rawResponse.truncatedChars}字符，如需识别全部内容请分段输入');
       }
       _lastFilterInfo = parts.isEmpty ? null : parts.join('；');
+      final preSummary = rawResponse.slangHits.isEmpty
+          ? null
+          : rawResponse.slangHits.map((h) => '${h.original}→${h.replacement}×${h.count}').join(', ');
       AiRecognizeLogger.log(
         trigger: trigger,
         input: input,
@@ -154,6 +157,7 @@ class AiRecognizeCoordinator {
         resultCount: validationResult.validItems.length,
         duration: stopwatch.elapsed,
         success: true,
+        preprocessInfo: preSummary,
       );
       return validationResult.validItems;
     } on AiRecognizeException catch (e) {
