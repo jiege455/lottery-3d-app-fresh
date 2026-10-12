@@ -1012,7 +1012,11 @@ class BatchParser {
         playTypeCode = 'g6_$count';
       }
     } else if (typeHint == '三' || typeHint == '3') {
-      playTypeCode = 'g3_$count';
+      if (digits.length == 3 && hasDuplicateDigit(digits)) {
+        playTypeCode = 'group3';
+      } else {
+        playTypeCode = 'g3_$count';
+      }
     } else {
       if (count <= 3) {
         if (count == 2) {
