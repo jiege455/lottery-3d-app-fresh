@@ -1,8 +1,13 @@
+import '../../core/constants/play_types.dart';
 import '../../core/utils/batch_parser.dart';
+import '../../core/utils/keyword_rule_scanner.dart';
 import 'ai_recognize_models.dart';
 import 'ai_recognize_service.dart';
 import 'ai_result_validator.dart';
 import 'ai_recognize_logger.dart';
+import 'pattern/user_pattern.dart';
+import 'pattern/user_pattern_matcher.dart';
+import 'pattern/user_pattern_store.dart';
 
 class AiRecognizeCoordinator {
   AiRecognizeState _state = AiRecognizeState.idle;
@@ -82,6 +87,49 @@ class AiRecognizeCoordinator {
         return [];
       }
 
+      if (forcePlayType == null || forcePlayType == 'auto') {
+        final l1Result = KeywordRuleScanner.scan(input: input, lotteryType: lotteryType);
+        if (l1Result.hit) {
+          _state = AiRecognizeState.success;
+          _lastResultCount = l1Result.items.length;
+          _lastFilterInfo = '本地规则识别';
+          AiRecognizeLogger.log(
+            trigger: trigger,
+            input: input,
+            resultCount: l1Result.items.length,
+            duration: stopwatch.elapsed,
+            success: true,
+            preprocessInfo: 'L1:${l1Result.matchedKeyword}',
+          );
+          _saveLearningRecord(input, l1Result.items);
+          return l1Result.items;
+        }
+
+        try {
+          final l2Result = await UserPatternMatcher.match(input: input, lotteryType: lotteryType);
+          if (l2Result.hit && l2Result.pattern != null) {
+            final l2Items = _constructItemsFromPattern(input, l2Result.pattern!, lotteryType);
+            if (l2Items.isNotEmpty) {
+              _state = AiRecognizeState.success;
+              _lastResultCount = l2Items.length;
+              _lastFilterInfo = '用户习惯识别';
+              AiRecognizeLogger.log(
+                trigger: trigger,
+                input: input,
+                resultCount: l2Items.length,
+                duration: stopwatch.elapsed,
+                success: true,
+                preprocessInfo: 'L2:${l2Result.pattern!.playTypeCode}',
+              );
+              _saveLearningRecord(input, l2Items);
+              return l2Items;
+            }
+          }
+        } catch (e) {
+          // L2异常降级至L3
+        }
+      }
+
       final rawResponse = await AiRecognizeService.recognize(
         input: input,
         apiKey: apiKey,
@@ -159,6 +207,7 @@ class AiRecognizeCoordinator {
         success: true,
         preprocessInfo: preSummary,
       );
+      _saveLearningRecord(input, validationResult.validItems);
       return validationResult.validItems;
     } on AiRecognizeException catch (e) {
       _state = AiRecognizeState.failed;
@@ -192,6 +241,46 @@ class AiRecognizeCoordinator {
       _isProcessing = false;
       stopwatch.stop();
     }
+  }
+
+  void _saveLearningRecord(String input, List<ParsedItem> items) {
+    if (items.isEmpty) return;
+    try {
+      final first = items.first;
+      UserPatternStore.save(
+        input: input,
+        playTypeCode: first.playType,
+        playTypeName: first.playTypeName,
+      );
+    } catch (_) {}
+  }
+
+  List<ParsedItem> _constructItemsFromPattern(String input, UserPattern pattern, int lotteryType) {
+    PlayTypeConfig? config;
+    for (final pt in PlayTypes.all) {
+      if (pt.code == pattern.playTypeCode) {
+        config = pt;
+        break;
+      }
+    }
+    if (config == null) return [];
+
+    final numberRegex = RegExp(r'\d{1,3}');
+    final matches = numberRegex.allMatches(input);
+    if (matches.isEmpty) return [];
+
+    return matches.map((m) {
+      final number = m.group(0)!;
+      return ParsedItem(
+        number: number,
+        playType: config!.code,
+        playTypeName: config.name,
+        multiplier: 1.0,
+        color: config.color,
+        baseAmount: config.baseAmount,
+        lotteryType: lotteryType,
+      );
+    }).toList();
   }
 
   void reset() {

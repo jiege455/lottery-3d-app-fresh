@@ -64,6 +64,36 @@ class FewShotExampleStore {
       category: '混合表达',
       note: '口语化金额+倍数+玩法+号码混合表达',
     ),
+    FewShotExample(
+      input: '双飞258',
+      expectedOutput: '{"items":[{"number":"258","playTypeCode":"shuangfei_g6","playTypeName":"双飞组六","multiplier":1.0,"lotteryType":1,"confidence":0.95}]}',
+      category: '双飞',
+      note: '完整词"双飞"，3位各不同→shuangfei_g6',
+    ),
+    FewShotExample(
+      input: '飞112',
+      expectedOutput: '{"items":[{"number":"112","playTypeCode":"shuangfei_g3","playTypeName":"双飞对子","multiplier":1.0,"lotteryType":1,"confidence":0.95}]}',
+      category: '双飞',
+      note: '简写"飞"=双飞，3位含对子→shuangfei_g3',
+    ),
+    FewShotExample(
+      input: '飞18，08各50',
+      expectedOutput: '{"items":[{"number":"18","playTypeCode":"shuangfei_g6","playTypeName":"双飞组六","multiplier":5.0,"lotteryType":1,"confidence":0.9},{"number":"08","playTypeCode":"shuangfei_g6","playTypeName":"双飞组六","multiplier":5.0,"lotteryType":1,"confidence":0.9}]}',
+      category: '金额表达',
+      note: '"各50"=每注50元，倍数=50÷10=5.0',
+    ),
+    FewShotExample(
+      input: '358共6',
+      expectedOutput: '{"items":[{"number":"358","playTypeCode":"single","playTypeName":"直选","multiplier":3.0,"lotteryType":1,"confidence":0.9}]}',
+      category: '金额表达',
+      note: '"共6"=总金额6元，1注，倍数=6÷1÷2=3.0',
+    ),
+    FewShotExample(
+      input: '飞机号358',
+      expectedOutput: '{"items":[{"number":"358","playTypeCode":"single","playTypeName":"直选","multiplier":1.0,"lotteryType":1,"confidence":0.85}]}',
+      category: '反例',
+      note: '"飞"字非术语上下文（飞机），不识别为双飞，仅识别358为直选',
+    ),
   ];
 
   static List<FewShotExample> get allExamples => _allExamples;
@@ -83,7 +113,7 @@ class FewShotExampleStore {
     final all = List<FewShotExample>.from(_allExamples);
     if (estimateTokens(all) <= maxTokens) return all;
 
-    const priority = ['反例', '混合表达', '口语化', '省略语'];
+    const priority = ['双飞', '金额表达', '反例', '混合表达', '口语化', '省略语'];
     for (final cat in priority) {
       if (estimateTokens(all) <= maxTokens) break;
       all.removeWhere((e) => e.category == cat);

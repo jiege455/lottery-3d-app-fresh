@@ -27,7 +27,7 @@ class DatabaseHelper {
       return _database!;
     } catch (e) {
       print('Database initialization error: $e');
-      _initCompleter!.completeError(e);
+
       _initCompleter = null;
       _database = null;
       rethrow;
@@ -37,7 +37,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 15, onCreate: _onCreate, onUpgrade: _onUpgrade);
+    return await openDatabase(path, version: 16, onCreate: _onCreate, onUpgrade: _onUpgrade);
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -154,6 +154,20 @@ class DatabaseHelper {
     """);
     await db.execute('CREATE INDEX IF NOT EXISTS idx_export_history_time ON export_history(create_time)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_export_history_lottery ON export_history(lottery_type)');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS learned_patterns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        input_text TEXT NOT NULL UNIQUE,
+        play_type_code TEXT NOT NULL,
+        play_type_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT NOT NULL,
+        use_count INTEGER DEFAULT 0
+      )
+    ''');
+    await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_learned_input ON learned_patterns(input_text)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_learned_last_used ON learned_patterns(last_used_at)');
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -330,6 +344,25 @@ class DatabaseHelper {
         await db.execute("ALTER TABLE settings ADD COLUMN auto_convert_to_single INTEGER DEFAULT 0");
       } catch (e) {
         print('Database upgrade v15 error: $e');
+      }
+    }
+    if (oldVersion < 16) {
+      try {
+        await _createTableIfNotExists(db, 'learned_patterns', '''
+          CREATE TABLE learned_patterns (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            input_text TEXT NOT NULL UNIQUE,
+            play_type_code TEXT NOT NULL,
+            play_type_name TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            last_used_at TEXT NOT NULL,
+            use_count INTEGER DEFAULT 0
+          )
+        ''');
+        await _createIndexIfNotExists(db, 'idx_learned_input', 'learned_patterns', 'input_text');
+        await _createIndexIfNotExists(db, 'idx_learned_last_used', 'learned_patterns', 'last_used_at');
+      } catch (e) {
+        print('Database upgrade v16 error: $e');
       }
     }
   }
