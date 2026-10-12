@@ -18,6 +18,7 @@ import '../../models/draw_record.dart';
 import '../../services/trend_service.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/toast.dart';
+import '../../utils/chart_capture_config.dart';
 
 // ====================================================================
 // 走势图尺寸常量集合
@@ -252,13 +253,14 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
     final stats = TrendService.calculatePositionStats(_draws);
     final posColors = [Colors.red, Colors.blue, Colors.pink];
 
-    // 整表宽度（引用常量）
-    const tableWidth = TrendChartMetrics.tableWidth;
-    // 内容高度 = 标题区 + 表头 + 数据行 + 统计行
-    final contentHeight = 60.0 +                           // 标题区
-        TrendChartMetrics.headerHeight +                   // 表头
-        tableData.length * TrendChartMetrics.rowHeight +   // 数据行
-        4 * TrendChartMetrics.rowHeight;                   // 4 行统计
+    // 计算目标尺寸与自适应像素比（避免屏幕尺寸裁剪 + GPU 纹理上限自适应）
+    final targetSize = ChartCaptureConfig.computeTargetSize(tableData.length);
+    final tableWidth = targetSize.width;
+
+    final pixelRatio = ChartCaptureConfig.computeAdaptivePixelRatio(
+      contentWidth: targetSize.width,
+      contentHeight: targetSize.height,
+    );
 
     try {
       final result = await _screenshotController.captureFromWidget(
@@ -303,8 +305,8 @@ class _TrendChartPageState extends State<TrendChartPage> with SingleTickerProvid
           ),
         ),
         delay: const Duration(milliseconds: 500),           // 等待渲染完成
-        pixelRatio: 3.0,                                   // 像素比3.0，高清截图
-        // 不设targetSize，让截图按实际渲染尺寸输出，避免缩放导致模糊
+        pixelRatio: pixelRatio,                            // 自适应像素比，避免超 GPU 纹理上限
+        targetSize: targetSize,                            // 显式指定渲染约束尺寸，避免屏幕尺寸裁剪
       );
 
       if (result == null) {
