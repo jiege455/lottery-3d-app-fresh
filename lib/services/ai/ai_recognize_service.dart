@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../../core/utils/chinese_slang_preprocessor.dart';
 import 'ai_recognize_models.dart';
@@ -10,6 +11,9 @@ class AiRecognizeService {
   static const int _maxRetries = 3;
   static const int _retryBaseDelayMs = 500;
   static const int _retryTotalWaitMs = 60000;
+
+  @visibleForTesting
+  static http.Client? testClient;
 
   static AiErrorType classifyHttpError(int statusCode) {
     if (statusCode == 401 || statusCode == 403) {
@@ -52,6 +56,7 @@ class AiRecognizeService {
     int timeoutSeconds = 30,
     String providerId = 'deepseek',
     http.Client? client,
+    bool fastFail = false,
   }) async {
     final endpoint = AiProviderRegistry.endpointOf(providerId);
     final truncatedInput = _protectInputLength(input);
@@ -73,16 +78,17 @@ class AiRecognizeService {
       if (providerId == 'zhipu') 'thinking': {'type': 'disabled'},
     };
 
-    final httpClient = client ?? http.Client();
-    final isOwnedClient = client == null;
+    final httpClient = client ?? testClient ?? http.Client();
+    final isOwnedClient = client == null && testClient == null;
     try {
       http.Response? response;
+      final maxRetries = fastFail ? 1 : _maxRetries;
       int retryCount = 0;
       int totalWaited = 0;
       var effectiveBody = requestBody;
       var jsonModeDowngraded = false;
 
-      while (retryCount <= _maxRetries) {
+      while (retryCount <= maxRetries) {
         try {
           response = await httpClient.post(
             Uri.parse(endpoint),
@@ -93,7 +99,7 @@ class AiRecognizeService {
             body: jsonEncode(effectiveBody),
           ).timeout(Duration(seconds: timeoutSeconds));
         } catch (e) {
-          if (retryCount < _maxRetries) {
+          if (retryCount < maxRetries) {
             final delay = _retryBaseDelayMs * (1 << retryCount);
             if (totalWaited + delay > _retryTotalWaitMs) break;
             await Future.delayed(Duration(milliseconds: delay));
@@ -112,7 +118,7 @@ class AiRecognizeService {
         }
 
         if (response.statusCode == 429 || response.statusCode >= 500) {
-          if (retryCount < _maxRetries) {
+          if (retryCount < maxRetries) {
             final delay = _retryBaseDelayMs * (1 << retryCount);
             if (totalWaited + delay > _retryTotalWaitMs) break;
             await Future.delayed(Duration(milliseconds: delay));
@@ -215,8 +221,8 @@ class AiRecognizeService {
     http.Client? client,
   }) async {
     final endpoint = AiProviderRegistry.endpointOf(providerId);
-    final httpClient = client ?? http.Client();
-    final isOwnedClient = client == null;
+    final httpClient = client ?? testClient ?? http.Client();
+    final isOwnedClient = client == null && testClient == null;
     try {
       final requestBody = {
         'model': model,

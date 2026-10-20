@@ -7,6 +7,7 @@ class AiConfigProvider extends ChangeNotifier {
   String _activeProviderId = AiProviderRegistry.defaultProviderId;
   final Map<String, String?> _apiKeys = {};
   final Map<String, String> _models = {};
+  final Map<String, bool> _enabledStates = {};
   bool _enabled = false;
   int _timeoutSeconds = 30;
   bool _loaded = false;
@@ -44,6 +45,23 @@ class AiConfigProvider extends ChangeNotifier {
   String? get apiKeyForRequest =>
       hasApiKey ? _apiKeys[_activeProviderId] : null;
 
+  bool enabledFor(String providerId) => _enabledStates[providerId] ?? true;
+
+  bool get hasAnyAvailableProvider {
+    for (final config in AiProviderRegistry.all) {
+      if (enabledFor(config.providerId) &&
+          hasApiKeyFor(config.providerId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool canSetPrimary(String providerId) =>
+      AiProviderRegistry.exists(providerId) &&
+      enabledFor(providerId) &&
+      hasApiKeyFor(providerId);
+
   Future<void> loadConfig() async {
     try {
       await AiConfigService.ensureMigrated();
@@ -53,6 +71,8 @@ class AiConfigProvider extends ChangeNotifier {
             await AiConfigService.getApiKeyFor(config.providerId);
         _models[config.providerId] =
             await AiConfigService.getModelFor(config.providerId);
+        _enabledStates[config.providerId] =
+            await AiConfigService.getProviderEnabledFor(config.providerId);
       }
       _enabled = await AiConfigService.getEnabled();
       _timeoutSeconds = await AiConfigService.getTimeout();
@@ -73,6 +93,40 @@ class AiConfigProvider extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       debugPrint('AiConfigProvider.switchProvider error: $e');
+    }
+  }
+
+  Future<void> setProviderEnabled(String providerId, bool enabled) async {
+    try {
+      await AiConfigService.saveProviderEnabledFor(providerId, enabled);
+      _enabledStates[providerId] = enabled;
+      if (!enabled && providerId == _activeProviderId) {
+        for (final config in AiProviderRegistry.all) {
+          if (config.providerId == providerId) continue;
+          if (enabledFor(config.providerId) &&
+              hasApiKeyFor(config.providerId)) {
+            await AiConfigService.saveActiveProviderId(config.providerId);
+            _activeProviderId = config.providerId;
+            break;
+          }
+        }
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('AiConfigProvider.setProviderEnabled error: $e');
+    }
+  }
+
+  Future<bool> setPrimaryProvider(String providerId) async {
+    if (!canSetPrimary(providerId)) return false;
+    try {
+      await AiConfigService.saveActiveProviderId(providerId);
+      _activeProviderId = providerId;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('AiConfigProvider.setPrimaryProvider error: $e');
+      return false;
     }
   }
 
@@ -134,27 +188,32 @@ class AiConfigProvider extends ChangeNotifier {
       await AiConfigService.saveEnabled(false);
       await AiConfigService
           .saveActiveProviderId(AiProviderRegistry.defaultProviderId);
+      await AiConfigService.resetAllProviderEnabled();
+      await AiConfigService.clearLastUsedProvider();
       _apiKeys.clear();
       _enabled = false;
       _activeProviderId = AiProviderRegistry.defaultProviderId;
+      _enabledStates.clear();
       notifyListeners();
     } catch (e) {
       debugPrint('AiConfigProvider.clearConfig error: $e');
     }
   }
 
-  Future<bool> testConnection() async {
-    if (!hasApiKey) return false;
+  Future<bool> testConnectionFor(String providerId) async {
+    if (!hasApiKeyFor(providerId)) return false;
     try {
       return await AiRecognizeService.testConnection(
-        apiKey: _apiKeys[_activeProviderId]!,
-        model: model,
+        apiKey: _apiKeys[providerId]!,
+        model: modelFor(providerId),
         timeoutSeconds: 10,
-        providerId: _activeProviderId,
+        providerId: providerId,
       );
     } catch (e) {
-      debugPrint('AiConfigProvider.testConnection error: $e');
+      debugPrint('AiConfigProvider.testConnectionFor error: $e');
       return false;
     }
   }
+
+  Future<bool> testConnection() => testConnectionFor(_activeProviderId);
 }

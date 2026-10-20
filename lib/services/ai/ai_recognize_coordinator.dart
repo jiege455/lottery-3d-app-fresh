@@ -4,19 +4,42 @@ import '../../core/utils/keyword_rule_scanner.dart';
 import 'ai_config_service.dart';
 import 'ai_recognize_models.dart';
 import 'ai_recognize_service.dart';
+import 'ai_provider_registry.dart';
 import 'ai_result_validator.dart';
 import 'ai_recognize_logger.dart';
 import 'pattern/user_pattern.dart';
 import 'pattern/user_pattern_matcher.dart';
 import 'pattern/user_pattern_store.dart';
 
+class _FallbackOutcome {
+  final AiRawResponse raw;
+  final String actualProviderId;
+  final String primaryProviderId;
+
+  const _FallbackOutcome({
+    required this.raw,
+    required this.actualProviderId,
+    required this.primaryProviderId,
+  });
+}
+
 class AiRecognizeCoordinator {
+  static const Set<AiErrorType> _fallbackEligibleErrors = {
+    AiErrorType.networkTimeout,
+    AiErrorType.serviceUnavailable,
+    AiErrorType.authFailed,
+  };
+
   AiRecognizeState _state = AiRecognizeState.idle;
   AiErrorType? _lastErrorType;
   String? _lastErrorMsg;
   String? _lastFilterInfo;
   int _lastResultCount = 0;
   bool _isProcessing = false;
+  String? _lastRecognizeProviderId;
+  bool _lastFallbackHappened = false;
+  String? _pendingFallbackInfo;
+  String? _pendingFallbackNotice;
 
   AiRecognizeState get state => _state;
   AiErrorType? get lastErrorType => _lastErrorType;
@@ -24,6 +47,8 @@ class AiRecognizeCoordinator {
   String? get lastFilterInfo => _lastFilterInfo;
   int get lastResultCount => _lastResultCount;
   bool get isProcessing => _isProcessing;
+  String? get lastRecognizeProviderId => _lastRecognizeProviderId;
+  bool get lastFallbackHappened => _lastFallbackHappened;
 
   static String getErrorMessage(AiErrorType errorType) {
     switch (errorType) {
@@ -72,6 +97,10 @@ class AiRecognizeCoordinator {
     _lastErrorType = null;
     _lastErrorMsg = null;
     _lastFilterInfo = null;
+    _lastRecognizeProviderId = null;
+    _lastFallbackHappened = false;
+    _pendingFallbackInfo = null;
+    _pendingFallbackNotice = null;
 
     try {
       if (input.trim().isEmpty) {
@@ -133,14 +162,16 @@ class AiRecognizeCoordinator {
       }
 
       providerId = await AiConfigService.getActiveProviderId();
-      final rawResponse = await AiRecognizeService.recognize(
+      final outcome = await _recognizeWithFallback(
         input: input,
         apiKey: apiKey,
         model: model,
         forcePlayType: forcePlayType,
         timeoutSeconds: timeoutSeconds,
-        providerId: providerId,
+        trigger: trigger,
       );
+      final rawResponse = outcome.raw;
+      providerId = outcome.actualProviderId;
 
       if (rawResponse.items.isEmpty) {
         _state = AiRecognizeState.failed;
@@ -201,6 +232,12 @@ class AiRecognizeCoordinator {
         parts.add('输入过长，已截断后${rawResponse.truncatedChars}字符，如需识别全部内容请分段输入');
       }
       _lastFilterInfo = parts.isEmpty ? null : parts.join('；');
+      if (_pendingFallbackNotice != null) {
+        _lastFilterInfo = _lastFilterInfo == null
+            ? _pendingFallbackNotice
+            : '$_lastFilterInfo；$_pendingFallbackNotice';
+        _pendingFallbackNotice = null;
+      }
       final preSummary = rawResponse.slangHits.isEmpty
           ? null
           : rawResponse.slangHits.map((h) => '${h.original}→${h.replacement}×${h.count}').join(', ');
@@ -213,7 +250,9 @@ class AiRecognizeCoordinator {
         success: true,
         preprocessInfo: preSummary,
         providerId: providerId,
+        fallbackInfo: _pendingFallbackInfo,
       );
+      _pendingFallbackInfo = null;
       _saveLearningRecord(input, validationResult.validItems);
       return validationResult.validItems;
     } on AiRecognizeException catch (e) {
@@ -229,7 +268,10 @@ class AiRecognizeCoordinator {
         errorType: e.errorType,
         errorMsg: e.message,
         providerId: providerId,
+        fallbackInfo: _pendingFallbackInfo,
       );
+      _pendingFallbackInfo = null;
+      _pendingFallbackNotice = null;
       return [];
     } catch (e) {
       _state = AiRecognizeState.failed;
@@ -244,12 +286,146 @@ class AiRecognizeCoordinator {
         errorType: AiErrorType.serviceUnavailable,
         errorMsg: e.toString(),
         providerId: providerId,
+        fallbackInfo: _pendingFallbackInfo,
       );
+      _pendingFallbackInfo = null;
+      _pendingFallbackNotice = null;
       return [];
     } finally {
       _isProcessing = false;
       stopwatch.stop();
     }
+  }
+
+  Future<_FallbackOutcome> _recognizeWithFallback({
+    required String input,
+    required String apiKey,
+    required String model,
+    String? forcePlayType,
+    required int timeoutSeconds,
+    required AiTriggerType trigger,
+  }) async {
+    final primaryId = await AiConfigService.getActiveProviderId();
+    final primaryEnabled =
+        await AiConfigService.getProviderEnabledFor(primaryId);
+
+    String headId;
+    String headKey;
+    String headModel;
+    if (primaryEnabled) {
+      headId = primaryId;
+      headKey = apiKey;
+      headModel = model;
+    } else {
+      final fallbackHead = await _findFirstAvailableProvider();
+      if (fallbackHead == null) {
+        throw const AiRecognizeException(
+            AiErrorType.serviceUnavailable, '无可用AI提供商');
+      }
+      headId = fallbackHead;
+      headKey = (await AiConfigService.getApiKeyFor(headId))!;
+      headModel = await AiConfigService.getModelFor(headId);
+    }
+
+    final tried = <String>[];
+    final segments = <String>[];
+    AiErrorType? headErrorType;
+    String? headErrorMsg;
+
+    var currentId = headId;
+    var currentKey = headKey;
+    var currentModel = headModel;
+    var isHeadAttempt = true;
+
+    while (true) {
+      tried.add(currentId);
+      final segmentStopwatch = Stopwatch()..start();
+      try {
+        final raw = await AiRecognizeService.recognize(
+          input: input,
+          apiKey: currentKey,
+          model: currentModel,
+          forcePlayType: forcePlayType,
+          timeoutSeconds: timeoutSeconds,
+          providerId: currentId,
+          fastFail: !isHeadAttempt,
+        );
+        segmentStopwatch.stop();
+        await AiConfigService.saveLastUsedProvider(
+          providerId: currentId,
+          primaryProviderId: primaryId,
+        );
+        _lastRecognizeProviderId = currentId;
+        _lastFallbackHappened = currentId != primaryId;
+        if (currentId != primaryId) {
+          final displayName = AiProviderRegistry.byId(currentId).displayName;
+          _pendingFallbackNotice = '主选不可用，已切换至$displayName识别';
+        }
+        _pendingFallbackInfo =
+            segments.isEmpty ? null : '${segments.join('→')}→$currentId';
+        return _FallbackOutcome(
+          raw: raw,
+          actualProviderId: currentId,
+          primaryProviderId: primaryId,
+        );
+      } on AiRecognizeException catch (e) {
+        segmentStopwatch.stop();
+        segments.add('$currentId[${e.errorType.name}]');
+        headErrorType ??= e.errorType;
+        headErrorMsg ??= e.message;
+        AiRecognizeLogger.log(
+          trigger: trigger,
+          input: input,
+          duration: segmentStopwatch.elapsed,
+          success: false,
+          errorType: e.errorType,
+          errorMsg: e.message,
+          providerId: currentId,
+        );
+        final canFallback = _fallbackEligibleErrors.contains(e.errorType);
+        final next = canFallback ? await _findNextCandidate(tried: tried) : null;
+        if (next == null) {
+          await AiConfigService.saveLastUsedProvider(
+            providerId: currentId,
+            primaryProviderId: primaryId,
+          );
+          _lastRecognizeProviderId = currentId;
+          _lastFallbackHappened = currentId != primaryId;
+          _pendingFallbackInfo = segments.join('→');
+          if (!canFallback) rethrow;
+          throw AiRecognizeException(headErrorType, headErrorMsg);
+        }
+        currentId = next;
+        currentKey = (await AiConfigService.getApiKeyFor(next))!;
+        currentModel = await AiConfigService.getModelFor(next);
+        isHeadAttempt = false;
+      }
+    }
+  }
+
+  Future<String?> _findFirstAvailableProvider() async {
+    for (final config in AiProviderRegistry.all) {
+      final enabled =
+          await AiConfigService.getProviderEnabledFor(config.providerId);
+      if (!enabled) continue;
+      final key = await AiConfigService.getApiKeyFor(config.providerId);
+      if (key == null || key.isEmpty) continue;
+      return config.providerId;
+    }
+    return null;
+  }
+
+  Future<String?> _findNextCandidate({required List<String> tried}) async {
+    for (final config in AiProviderRegistry.all) {
+      if (tried.contains(config.providerId)) continue;
+      final enabled =
+          await AiConfigService.getProviderEnabledFor(config.providerId);
+      if (!enabled) continue;
+      final key = await AiConfigService.getApiKeyFor(config.providerId);
+      if (key == null || key.isEmpty) continue;
+      return config.providerId;
+    }
+    return null;
   }
 
   void _saveLearningRecord(String input, List<ParsedItem> items) {
@@ -299,5 +475,9 @@ class AiRecognizeCoordinator {
     _lastFilterInfo = null;
     _lastResultCount = 0;
     _isProcessing = false;
+    _lastRecognizeProviderId = null;
+    _lastFallbackHappened = false;
+    _pendingFallbackInfo = null;
+    _pendingFallbackNotice = null;
   }
 }

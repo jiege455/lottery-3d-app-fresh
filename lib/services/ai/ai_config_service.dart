@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:encrypt/encrypt.dart';
 
 import 'ai_provider_registry.dart';
+import 'ai_recognize_models.dart';
 
 class AiConfigService {
   static const String _keyPrefix = 'ai_deepseek_';
@@ -30,6 +31,13 @@ class AiConfigService {
 
   static String _modelKeyFor(String providerId) =>
       '${_providerKeyPrefix}${providerId}_model';
+
+  static String _enabledKeyFor(String providerId) =>
+      '$_providerKeyPrefix${providerId}_enabled';
+
+  static const String _keyLastUsedProvider = 'ai_last_used_provider';
+  static const String _keyLastUsedPrimary = 'ai_last_used_primary';
+  static const String _keyLastUsedAt = 'ai_last_used_at';
 
   static Future<Key> _getOrCreateKey() async {
     final prefs = await SharedPreferences.getInstance();
@@ -185,6 +193,79 @@ class AiConfigService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_modelKeyFor(providerId), model);
+    } catch (_) {}
+  }
+
+  static Future<bool> getProviderEnabledFor(String providerId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_enabledKeyFor(providerId)) ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> saveProviderEnabledFor(
+      String providerId, bool enabled) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_enabledKeyFor(providerId), enabled);
+    } catch (_) {}
+  }
+
+  static Future<void> resetAllProviderEnabled() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final config in AiProviderRegistry.all) {
+        await prefs.remove(_enabledKeyFor(config.providerId));
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> saveLastUsedProvider({
+    required String providerId,
+    required String primaryProviderId,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_keyLastUsedProvider, providerId);
+      await prefs.setString(_keyLastUsedPrimary, primaryProviderId);
+      await prefs.setString(_keyLastUsedAt, DateTime.now().toIso8601String());
+    } catch (_) {}
+  }
+
+  static Future<AiLastUsedInfo?> getLastUsedProvider() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final providerId = prefs.getString(_keyLastUsedProvider);
+      final primaryId = prefs.getString(_keyLastUsedPrimary);
+      final at = prefs.getString(_keyLastUsedAt);
+      if (providerId == null ||
+          providerId.isEmpty ||
+          primaryId == null ||
+          primaryId.isEmpty ||
+          at == null ||
+          at.isEmpty) {
+        return null;
+      }
+      final happenedAt = DateTime.tryParse(at);
+      if (happenedAt == null) return null;
+      return AiLastUsedInfo(
+        providerId: providerId,
+        primaryProviderId: primaryId,
+        happenedAt: happenedAt,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> clearLastUsedProvider() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_keyLastUsedProvider);
+      await prefs.remove(_keyLastUsedPrimary);
+      await prefs.remove(_keyLastUsedAt);
     } catch (_) {}
   }
 

@@ -121,6 +121,20 @@ class AiConfig {
   }
 }
 
+class AiLastUsedInfo {
+  final String providerId;
+  final String primaryProviderId;
+  final DateTime happenedAt;
+
+  const AiLastUsedInfo({
+    required this.providerId,
+    required this.primaryProviderId,
+    required this.happenedAt,
+  });
+
+  bool get fallbackHappened => providerId != primaryProviderId;
+}
+
 class AiRecognizeException implements Exception {
   final AiErrorType errorType;
   final String message;
