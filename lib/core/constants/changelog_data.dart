@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+27',
+      'buildTime': '2026-10-21 05:24',
+      'summary': 'fix(multiplier): 条件框保存失败路径弹窗显示一致性修复',
+    },
+{
       'version': '8.0.0+26',
       'buildTime': '2026-10-21 05:06',
       'summary': 'feat(multiplier): 条件框名单弹窗录入优化与预览确认',
