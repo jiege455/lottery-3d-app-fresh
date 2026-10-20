@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/constants/play_types.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/condition_filter_store.dart';
 import '../../models/bet_record.dart';
 import '../../providers/bet_provider.dart';
 import '../../widgets/toast.dart';
@@ -52,6 +53,12 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   final Set<int> _selectedDanCodes = {};
   // 形态筛选：'all'=不限, 'group3'=组三, 'group6'=组六
   String _formFilter = 'all';
+  // 条件框开关：开启时导出直选记录由条件框名单筛选（替代勾选）
+  bool _condFilterEnabled = false;
+  // 条件框福彩名单（3位号码字符串）
+  final Set<String> _condFuNumbers = {};
+  // 条件框体彩名单（3位号码字符串）
+  final Set<String> _condTiNumbers = {};
 
   @override
   void initState() {
@@ -62,6 +69,17 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       final provider = Provider.of<BetProvider>(context, listen: false);
       await provider.loadBets(); // 强制加载所有彩种
       if (mounted) _loadData();
+      final condState = await CondFilterStore.load();
+      if (!mounted) return;
+      setState(() {
+        _condFilterEnabled = condState.enabled;
+        _condFuNumbers
+          ..clear()
+          ..addAll(condState.fuNumbers);
+        _condTiNumbers
+          ..clear()
+          ..addAll(condState.tiNumbers);
+      });
     });
   }
 
@@ -377,22 +395,238 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return lines.join('\n');
   }
 
+  /// 条件框名单管理弹窗：福/体Chip切换 + 名单展示 + 批量录入 + 一键清空
+  void _showCondFilterDialog() {
+    int currentSide = 1;
+    final inputCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final numbers = currentSide == 1 ? _condFuNumbers : _condTiNumbers;
+            final sideName = currentSide == 1 ? '福彩3D' : '排列三';
+            return AlertDialog(
+              title: Text('条件框名单（$sideName · ${numbers.length}个）'),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          ChoiceChip(
+                            label: const Text('福彩3D', style: TextStyle(fontSize: 12)),
+                            selected: currentSide == 1,
+                            onSelected: (_) => setDialogState(() => currentSide = 1),
+                          ),
+                          const SizedBox(width: 8),
+                          ChoiceChip(
+                            label: const Text('排列三', style: TextStyle(fontSize: 12)),
+                            selected: currentSide == 2,
+                            onSelected: (_) => setDialogState(() => currentSide = 2),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('开关开启时导出：名单内直选自动参与（按留下倍数），名单外直选完全不动',
+                          style: TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+                      const SizedBox(height: 8),
+                      if (numbers.isEmpty)
+                        const Text('（名单为空）', style: TextStyle(fontSize: 11, color: AppColors.textSecondary))
+                      else
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: [
+                            for (final n in numbers)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary.withAlpha(20),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(n, style: const TextStyle(fontSize: 11, color: AppColors.primary)),
+                              ),
+                          ],
+                        ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: inputCtrl,
+                        decoration: InputDecoration(
+                          hintText: '123 456,789 支持空格/逗号/换行',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: numbers.isEmpty
+                      ? null
+                      : () {
+                          showDialog(
+                            context: ctx,
+                            builder: (confirmCtx) => AlertDialog(
+                              title: const Text('清空名单'),
+                              content: Text('确定清空$sideName条件框名单（共${numbers.length}个号码）？'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(confirmCtx), child: const Text('取消')),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+                                  onPressed: () async {
+                                    Navigator.pop(confirmCtx);
+                                    await _clearCondNumbers(currentSide);
+                                    if (ctx.mounted) setDialogState(() {});
+                                    if (mounted) ToastUtil.success(context, '已清空${currentSide == 1 ? '福彩' : '体彩'}名单');
+                                  },
+                                  child: const Text('确认清空', style: TextStyle(color: Colors.white)),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                  child: Text('一键清空', style: TextStyle(fontSize: 12, color: numbers.isEmpty ? AppColors.textSecondary : AppColors.danger)),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
+                    await _saveCondNumbers(currentSide, inputCtrl.text);
+                    if (ctx.mounted) setDialogState(() {});
+                  },
+                  child: const Text('保存号码'),
+                ),
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭')),
+              ],
+            );
+          },
+        );
+      },
+    ).whenComplete(() => inputCtrl.dispose());
+  }
+
+
+  /// 条件框开关切换：持久化 + 空名单提醒（E1）
+  Future<void> _setCondFilterEnabled(bool value) async {
+    setState(() => _condFilterEnabled = value);
+    final ok = await CondFilterStore.saveEnabled(value);
+    if (!mounted) return;
+    if (!ok) {
+      ToastUtil.warning(context, '开关状态保存失败');
+      return;
+    }
+    if (value && _condFuNumbers.isEmpty && _condTiNumbers.isEmpty) {
+      ToastUtil.warning(context, '条件框名单为空，导出时直选记录将不被筛选');
+    }
+  }
+
+  /// 条件框批量录入保存：解析校验 + 并集保存 + 无效项反馈（R2a）
+  Future<void> _saveCondNumbers(int lotteryType, String rawText) async {
+    final parsed = parseNumberInput(rawText);
+    if (parsed.validNumbers.isEmpty) {
+      ToastUtil.warning(context, '未识别到有效号码');
+      return;
+    }
+    final target = lotteryType == 1 ? _condFuNumbers : _condTiNumbers;
+    setState(() {
+      target.addAll(parsed.validNumbers);
+    });
+    final ok = await CondFilterStore.saveNumbers(
+      lotteryType: lotteryType,
+      numbers: target,
+    );
+    if (!mounted) return;
+    if (!ok) {
+      ToastUtil.warning(context, '名单保存失败，请重试');
+      return;
+    }
+    if (parsed.invalidTokens.isEmpty) {
+      ToastUtil.success(context, '已保存 ${parsed.validNumbers.length} 个号码');
+    } else {
+      ToastUtil.success(
+          context, '已保存 ${parsed.validNumbers.length} 个号码，忽略 ${parsed.invalidTokens.length} 个无效项: ${parsed.invalidTokens.join('/')}');
+    }
+  }
+
+  /// 清空条件框单侧名单（另一侧不动）
+  Future<void> _clearCondNumbers(int lotteryType) async {
+    final target = lotteryType == 1 ? _condFuNumbers : _condTiNumbers;
+    setState(() {
+      target.clear();
+    });
+    await CondFilterStore.saveNumbers(lotteryType: lotteryType, numbers: target);
+  }
+
+  /// 开关开启时的导出计数（Q4口径：筛中且有剩余的直选合并条数+勾选非直选合并条数）
+  int _condExportCount() {
+    if (!_condFilterEnabled) return _selectedIds.length;
+    return buildExportCandidates(
+      allBets: _allBets,
+      filteredBets: _filteredBets,
+      displayMergedIdMap: _mergedIdMap,
+      selectedIds: _selectedIds,
+      fuNumbers: _condFuNumbers,
+      tiNumbers: _condTiNumbers,
+      sortDesc: _sortDesc,
+    ).totalCount;
+  }
+
+  /// 开关开启时非直选条目是否已全选（全选按钮文案判定）
+  bool _isCondAllSelected() {
+    final selectable = _filteredBets
+        .where((b) => !_isFullyExported(b) && b.id != null)
+        .where((b) => !kDirectPlayCodes.contains(b.playType));
+    if (selectable.isEmpty) return false;
+    return selectable.every((b) => _selectedIds.contains(b.id));
+  }
+
   /// 显示导出选项底部弹窗（复制、TXT、CSV）
   void _showExportOptions() {
-    if (_selectedIds.isEmpty) {
+    if (_condFilterEnabled) {
+      if (_condExportCount() == 0) {
+        ToastUtil.warning(context, '无可导出记录：条件框未筛中直选且未勾选其他玩法');
+        return;
+      }
+    } else if (_selectedIds.isEmpty) {
       ToastUtil.warning(context, '请至少勾选一条记录');
       return;
     }
 
     // 收集勾选记录并计算每条的本提取倍数（基于"留下倍数"设置）
     // 合并记录：总提取 = 总剩余 - 留，按比例整数化分配给各原记录
+    final List<BetRecord> candidateBets;
+    final bool Function(BetRecord) isIncluded;
+    final Map<int, List<int>> mergedIdLookup;
+    if (_condFilterEnabled) {
+      final built = buildExportCandidates(
+        allBets: _allBets,
+        filteredBets: _filteredBets,
+        displayMergedIdMap: _mergedIdMap,
+        selectedIds: _selectedIds,
+        fuNumbers: _condFuNumbers,
+        tiNumbers: _condTiNumbers,
+        sortDesc: _sortDesc,
+      );
+      candidateBets = built.candidates;
+      isIncluded = (_) => true;
+      mergedIdLookup = built.mergedIdMap;
+    } else {
+      candidateBets = _filteredBets;
+      isIncluded = (b) => _selectedIds.contains(b.id);
+      mergedIdLookup = _mergedIdMap;
+    }
     final exportBets = <BetRecord>[];
     final exportMultipliers = <int, double>{};
-    for (final bet in _filteredBets) {
+    for (final bet in candidateBets) {
       if (bet.id == null) continue;
-      if (!_selectedIds.contains(bet.id)) continue;
+      if (!isIncluded(bet)) continue;
 
-      final originalIds = _mergedIdMap[bet.id];
+      final originalIds = mergedIdLookup[bet.id];
       if (originalIds == null || originalIds.length <= 1) {
         // 单个记录，直接使用
         exportBets.add(bet);
@@ -735,12 +969,19 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                 final allSelectableIds = <int>{};
                 for (final b in _filteredBets) {
                   if (_isFullyExported(b) || b.id == null) continue;
+                  if (_condFilterEnabled && kDirectPlayCodes.contains(b.playType)) continue;
                   final ids = _mergedIdMap[b.id!] ?? [b.id!];
                   if (ids != null) allSelectableIds.addAll(ids.toSet());
                 }
                 // 判断是否全选：通过比较代表性ID的选中数
-                final selectedRepIds = _filteredBets.where((b) => b.id != null && _selectedIds.contains(b.id)).length;
-                final totalRepIds = _filteredBets.where((b) => !_isFullyExported(b) && b.id != null).length;
+                final selectedRepIds = _filteredBets
+                    .where((b) => b.id != null && _selectedIds.contains(b.id))
+                    .where((b) => !(_condFilterEnabled && kDirectPlayCodes.contains(b.playType)))
+                    .length;
+                final totalRepIds = _filteredBets
+                    .where((b) => !_isFullyExported(b) && b.id != null)
+                    .where((b) => !(_condFilterEnabled && kDirectPlayCodes.contains(b.playType)))
+                    .length;
                 if (selectedRepIds == totalRepIds) {
                   _selectedIds.clear();
                 } else {
@@ -749,7 +990,9 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
               });
             },
             child: Text(
-              _selectedIds.length == _filteredBets.where((b) => !_isFullyExported(b) && b.id != null).length ? '取消全选' : '全选',
+              _condFilterEnabled
+                  ? (_isCondAllSelected() ? '取消全选' : '全选(非直选)')
+                  : (_selectedIds.length == _filteredBets.where((b) => !_isFullyExported(b) && b.id != null).length ? '取消全选' : '全选'),
               style: const TextStyle(color: Colors.white),
             ),
           ),
@@ -863,6 +1106,47 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
               ],
             ),
           ),
+          // 条件框入口卡片：开关+福/体计数+管理入口
+          Container(
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: _condFilterEnabled ? AppColors.primary.withAlpha(10) : Colors.white,
+              borderRadius: BorderRadius.circular(AppStyles.radiusSm),
+              border: Border.all(
+                color: _condFilterEnabled ? AppColors.primary : AppColors.border.withAlpha(100),
+                width: _condFilterEnabled ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.filter_alt, size: 16, color: _condFilterEnabled ? AppColors.primary : AppColors.textSecondary),
+                const SizedBox(width: 6),
+                Text('条件框', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _condFilterEnabled ? AppColors.primary : AppColors.textPrimary)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '福 ${_condFuNumbers.length} / 体 ${_condTiNumbers.length}',
+                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _showCondFilterDialog,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('管理名单', style: TextStyle(fontSize: 12, color: AppColors.primary)),
+                ),
+                Switch(
+                  value: _condFilterEnabled,
+                  onChanged: _setCondFilterEnabled,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ],
+            ),
+          ),
           // 主网格列表（一行3列）
           Expanded(
             child: _filteredBets.isEmpty
@@ -878,9 +1162,23 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                     itemCount: _filteredBets.length,
                     itemBuilder: (context, index) {
                       final bet = _filteredBets[index];
-                      final isSelected = bet.id != null && _selectedIds.contains(bet.id);
+                      final isDirect = kDirectPlayCodes.contains(bet.playType);
+                      final condHit = _condFilterEnabled &&
+                          isDirect &&
+                          isConditionHit(
+                            playType: bet.playType,
+                            number: bet.number,
+                            lotteryType: bet.lotteryType,
+                            fuNumbers: _condFuNumbers,
+                            tiNumbers: _condTiNumbers,
+                          );
+                      final isSelected = bet.id != null &&
+                          _selectedIds.contains(bet.id) &&
+                          !(_condFilterEnabled && isDirect);
                       final fullyExported = _isFullyExported(bet);
-                      final exportMult = bet.id != null && _selectedIds.contains(bet.id) ? _calcExportMultiplier(bet) : 0.0;
+                      final exportMult = _condFilterEnabled && isDirect
+                          ? (condHit ? _calcExportMultiplier(bet) : 0.0)
+                          : (bet.id != null && _selectedIds.contains(bet.id) ? _calcExportMultiplier(bet) : 0.0);
 
                       // 根据玩法类型获取对应颜色
                       Color playColor = AppColors.primary;
@@ -889,8 +1187,8 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                       playColor = AppColors.playTypeColors[colorKey] ?? AppColors.primary;
 
                       return GestureDetector(
-                        onTap: fullyExported || bet.id == null
-                            ? null // 已完全导出或ID为空的记录不可勾选
+                        onTap: fullyExported || bet.id == null || (_condFilterEnabled && isDirect)
+                            ? null // 已完全导出、ID为空、或条件框开启时直选卡片禁用勾选
                             : () {
                                 setState(() {
                                   final mergedIds = _mergedIdMap[bet.id!] ?? [bet.id!];
@@ -913,11 +1211,17 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                         child: Container(
                           padding: const EdgeInsets.all(2),
                           decoration: BoxDecoration(
-                            color: fullyExported ? Colors.grey.withAlpha(20) : (isSelected ? AppColors.primary.withAlpha(20) : Colors.white),
+                            color: fullyExported
+                                ? Colors.grey.withAlpha(20)
+                                : (condHit
+                                    ? AppColors.warning.withAlpha(26)
+                                    : (isSelected ? AppColors.primary.withAlpha(20) : Colors.white)),
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color: isSelected ? AppColors.primary : AppColors.border.withAlpha(100),
-                              width: isSelected ? 2 : 1,
+                              color: condHit
+                                  ? AppColors.warning
+                                  : (isSelected ? AppColors.primary : AppColors.border.withAlpha(100)),
+                              width: condHit ? 1.5 : (isSelected ? 2 : 1),
                             ),
                           ),
                           child: Column(
@@ -927,11 +1231,15 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                               Row(
                                 children: [
                                   Icon(
-                                    isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
+                                    condHit
+                                        ? Icons.check_circle
+                                        : (isSelected ? Icons.check_circle : Icons.radio_button_unchecked),
                                     size: 10,
                                     color: fullyExported
                                         ? Colors.grey
-                                        : (isSelected ? AppColors.primary : Colors.grey),
+                                        : (condHit
+                                            ? AppColors.warning
+                                            : (isSelected ? AppColors.primary : Colors.grey)),
                                   ),
                                   const SizedBox(width: 2),
                                   Expanded(
@@ -1024,14 +1332,16 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  // 提取按钮（原导出按钮）
+                  // 提取按钮（原导出按钮）：开关开时R8放宽（零勾选+筛中直选可导出）+Q4计数
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: _isExporting || _selectedIds.isEmpty ? null : _showExportOptions,
+                      onPressed: _isExporting || (_condFilterEnabled ? _condExportCount() == 0 : _selectedIds.isEmpty)
+                          ? null
+                          : _showExportOptions,
                       icon: _isExporting
                           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                           : const Icon(Icons.upload_file, size: 18),
-                      label: Text(_isExporting ? '提取中...' : '提取(${_selectedIds.length})'),
+                      label: Text(_isExporting ? '提取中...' : '提取(${_condFilterEnabled ? _condExportCount() : _selectedIds.length})'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
