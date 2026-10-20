@@ -1,7 +1,7 @@
 // 本文件由 CI 构建自动生成，请勿手工修改；本地默认值供开发构建使用。
 class BuildInfo {
   static const String versionName = '8.0.0';
-  static const String buildNumber = '20';
-  static const String commitShortHash = '1aa6bc2';
-  static const String buildTime = '2026-10-13 01:52';
+  static const String buildNumber = '21';
+  static const String commitShortHash = '452609f';
+  static const String buildTime = '2026-10-20 22:46';
 }
