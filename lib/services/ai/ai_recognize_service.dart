@@ -24,6 +24,10 @@ class AiRecognizeService {
     return lower.contains('response_format') || lower.contains('json_object');
   }
 
+  static String _decodeBody(http.Response response) {
+    return utf8.decode(response.bodyBytes, allowMalformed: true);
+  }
+
   static String _buildSystemPrompt() {
     return AiSystemPromptBuilder.build();
   }
@@ -121,7 +125,7 @@ class AiRecognizeService {
 
         if (response.statusCode == 400 &&
             !jsonModeDowngraded &&
-            isJsonModeUnsupported(response.statusCode, response.body)) {
+            isJsonModeUnsupported(response.statusCode, _decodeBody(response))) {
           effectiveBody = {...requestBody}..remove('response_format');
           jsonModeDowngraded = true;
           continue;
@@ -140,7 +144,7 @@ class AiRecognizeService {
 
       String rawContent;
       try {
-        final jsonResponse = jsonDecode(response.body) as Map<String, dynamic>;
+        final jsonResponse = jsonDecode(_decodeBody(response)) as Map<String, dynamic>;
         final choices = jsonResponse['choices'] as List?;
         if (choices == null || choices.isEmpty) {
           throw const AiRecognizeException(AiErrorType.parseFailed, 'AI返回数据格式异常: 无choices');
@@ -220,6 +224,7 @@ class AiRecognizeService {
           {'role': 'user', 'content': '测试连接，请回复OK'},
         ],
         'max_tokens': 10,
+        if (providerId == 'zhipu') 'thinking': {'type': 'disabled'},
       };
 
       final response = await httpClient.post(
@@ -231,7 +236,9 @@ class AiRecognizeService {
         body: jsonEncode(requestBody),
       ).timeout(Duration(seconds: timeoutSeconds));
 
-      return response.statusCode == 200;
+      final statusCode = response.statusCode;
+      if (statusCode == 401 || statusCode == 403) return false;
+      return statusCode == 200 || statusCode == 429;
     } catch (_) {
       return false;
     } finally {
