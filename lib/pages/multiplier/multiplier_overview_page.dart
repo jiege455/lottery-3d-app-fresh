@@ -408,6 +408,10 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
           builder: (ctx, setDialogState) {
             final numbers = currentSide == 1 ? _condFuNumbers : _condTiNumbers;
             final sideName = currentSide == 1 ? '福彩3D' : '排列三';
+            final inputText = inputCtrl.text;
+            final preview = inputText.trim().isEmpty
+                ? null
+                : buildNumberPreview(rawText: inputText, existingNumbers: numbers);
             return Padding(
               padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
               child: SafeArea(
@@ -464,7 +468,9 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                       const SizedBox(height: 12),
                       TextField(
                         controller: inputCtrl,
-                        maxLines: 2,
+                        minLines: 3,
+                        maxLines: 8,
+                        onChanged: (_) => setDialogState(() {}),
                         decoration: InputDecoration(
                           hintText: '123 456,789 支持空格/逗号/换行',
                           isDense: true,
@@ -472,6 +478,128 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      if (preview != null)
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 200),
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (preview.netNewNumbers.isEmpty &&
+                                    preview.invalidItems.isEmpty &&
+                                    preview.existingDuplicates.isEmpty &&
+                                    preview.inInputDuplicates.isEmpty)
+                                  const Text('未识别到有效号码',
+                                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary))
+                                else ...[
+                                  Text(
+                                      preview.netNewNumbers.isEmpty
+                                          ? '无新增号码'
+                                          : '净新增 ${preview.netNewNumbers.length} 个',
+                                      style: const TextStyle(
+                                          fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.w600)),
+                                  if (preview.netNewNumbers.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      children: [
+                                        for (final n in preview.netNewNumbers)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.primary.withAlpha(20),
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: Text(n,
+                                                style: const TextStyle(
+                                                    fontSize: 11, color: AppColors.primary)),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                  if (preview.invalidItems.isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    Text('无效 ${preview.invalidItems.length} 项',
+                                        style: const TextStyle(
+                                            fontSize: 11, color: AppColors.danger, fontWeight: FontWeight.w600)),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      children: [
+                                        for (final item in preview.invalidItems)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.danger.withAlpha(20),
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: Text('${item.token} · ${invalidReasonLabel(item.reason)}',
+                                                style: const TextStyle(
+                                                    fontSize: 11, color: AppColors.danger)),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                  if (preview.existingDuplicates.isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    Text('已在名单中 ${preview.existingDuplicates.length} 个',
+                                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      children: [
+                                        for (final n in preview.existingDuplicates)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.textSecondary.withAlpha(20),
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: Text(n,
+                                                style: const TextStyle(
+                                                    fontSize: 11, color: AppColors.textSecondary)),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                  if (preview.inInputDuplicates.isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    Text('本次输入重复 ${preview.inInputDuplicates.length} 处',
+                                        style: const TextStyle(
+                                            fontSize: 11, color: AppColors.warning, fontWeight: FontWeight.w600)),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      children: [
+                                        for (final n in preview.inInputDuplicates)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.warning.withAlpha(20),
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: Text(n,
+                                                style: const TextStyle(
+                                                    fontSize: 11, color: AppColors.warning)),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                  const SizedBox(height: 8),
+                                  Text(
+                                      '保存后总数：${numbers.length} + ${preview.netNewNumbers.length} = ${preview.totalCountAfterSave} 个',
+                                      style: const TextStyle(
+                                          fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w600)),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
                       const SizedBox(height: 12),
                       Row(
                         children: [
@@ -505,11 +633,16 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                           ),
                           const Spacer(),
                           ElevatedButton(
-                            onPressed: () async {
-                              await _saveCondNumbers(currentSide, inputCtrl.text);
-                              if (ctx.mounted) setDialogState(() {});
-                            },
-                            child: const Text('保存号码'),
+                            onPressed: (preview != null && preview.netNewNumbers.isNotEmpty)
+                                ? () async {
+                                    final ok =
+                                        await _saveCondNumbers(currentSide, preview.netNewNumbers);
+                                    if (ctx.mounted && ok) {
+                                      setDialogState(() => inputCtrl.clear());
+                                    }
+                                  }
+                                : null,
+                            child: const Text('确认保存'),
                           ),
                           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭')),
                         ],
@@ -540,32 +673,24 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     }
   }
 
-  /// 条件框批量录入保存：解析校验 + 并集保存 + 无效项反馈（R2a）
-  Future<void> _saveCondNumbers(int lotteryType, String rawText) async {
-    final parsed = parseNumberInput(rawText);
-    if (parsed.validNumbers.isEmpty) {
-      ToastUtil.warning(context, '未识别到有效号码');
-      return;
-    }
+  /// 条件框确认保存：净新增列表并集落盘（Q4 全部保存必经预览；成功返回 true）
+  Future<bool> _saveCondNumbers(int lotteryType, List<String> newNumbers) async {
+    if (newNumbers.isEmpty) return false;
     final target = lotteryType == 1 ? _condFuNumbers : _condTiNumbers;
     setState(() {
-      target.addAll(parsed.validNumbers);
+      target.addAll(newNumbers);
     });
     final ok = await CondFilterStore.saveNumbers(
       lotteryType: lotteryType,
       numbers: target,
     );
-    if (!mounted) return;
+    if (!mounted) return false;
     if (!ok) {
       ToastUtil.warning(context, '名单保存失败，请重试');
-      return;
+      return false;
     }
-    if (parsed.invalidTokens.isEmpty) {
-      ToastUtil.success(context, '已保存 ${parsed.validNumbers.length} 个号码');
-    } else {
-      ToastUtil.success(
-          context, '已保存 ${parsed.validNumbers.length} 个号码，忽略 ${parsed.invalidTokens.length} 个无效项: ${parsed.invalidTokens.join('/')}');
-    }
+    ToastUtil.success(context, '已保存 ${newNumbers.length} 个号码');
+    return true;
   }
 
   /// 清空条件框单侧名单（另一侧不动）

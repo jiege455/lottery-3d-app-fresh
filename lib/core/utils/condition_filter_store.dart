@@ -196,3 +196,84 @@ class CondFilterStore {
     }
   }
 }
+enum InvalidTokenReason { digitLength, nonDigitChars }
+
+class InvalidItem {
+  final String token;
+  final InvalidTokenReason reason;
+
+  const InvalidItem({required this.token, required this.reason});
+}
+
+class NumberPreviewResult {
+  final List<String> netNewNumbers;
+  final List<InvalidItem> invalidItems;
+  final List<String> existingDuplicates;
+  final List<String> inInputDuplicates;
+  final int totalCountAfterSave;
+
+  const NumberPreviewResult({
+    this.netNewNumbers = const [],
+    this.invalidItems = const [],
+    this.existingDuplicates = const [],
+    this.inInputDuplicates = const [],
+    this.totalCountAfterSave = 0,
+  });
+}
+
+NumberPreviewResult buildNumberPreview({
+  required String rawText,
+  required Set<String> existingNumbers,
+}) {
+  final parsed = parseNumberInput(rawText);
+
+  final netNew = <String>[];
+  final existingDups = <String>[];
+  for (final token in parsed.validNumbers) {
+    if (existingNumbers.contains(token)) {
+      existingDups.add(token);
+    } else {
+      netNew.add(token);
+    }
+  }
+
+  final invalidItems = <InvalidItem>[];
+  for (final token in parsed.invalidTokens) {
+    final reason = RegExp(r'^\d+$').hasMatch(token)
+        ? InvalidTokenReason.digitLength
+        : InvalidTokenReason.nonDigitChars;
+    invalidItems.add(InvalidItem(token: token, reason: reason));
+  }
+
+  final inInputDups = <String>[];
+  final seen = <String>{};
+  final tokens = rawText
+      .split(RegExp(r'[,，、;；\s]+'))
+      .where((t) => t.isNotEmpty)
+      .toList();
+  for (final token in tokens) {
+    if (!RegExp(r'^\d{3}$').hasMatch(token)) continue;
+    if (seen.contains(token)) {
+      inInputDups.add(token);
+    } else {
+      seen.add(token);
+    }
+  }
+
+  return NumberPreviewResult(
+    netNewNumbers: netNew,
+    invalidItems: invalidItems,
+    existingDuplicates: existingDups,
+    inInputDuplicates: inInputDups,
+    totalCountAfterSave: existingNumbers.length + netNew.length,
+  );
+}
+
+String invalidReasonLabel(InvalidTokenReason reason) {
+  switch (reason) {
+    case InvalidTokenReason.digitLength:
+      return '位数不符';
+    case InvalidTokenReason.nonDigitChars:
+      return '含非数字字符';
+  }
+}
