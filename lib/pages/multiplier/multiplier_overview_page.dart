@@ -395,38 +395,47 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return lines.join('\n');
   }
 
-  /// 条件框名单管理弹窗：福/体Chip切换 + 名单展示 + 批量录入 + 一键清空
+  /// 条件框名单管理弹窗（D4-A底部弹窗）：福/体Chip切换 + 名单展示 + 批量录入 + 一键清空
   void _showCondFilterDialog() {
     int currentSide = 1;
     final inputCtrl = TextEditingController();
-    showDialog(
+    showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             final numbers = currentSide == 1 ? _condFuNumbers : _condTiNumbers;
             final sideName = currentSide == 1 ? '福彩3D' : '排列三';
-            return AlertDialog(
-              title: Text('条件框名单（$sideName · ${numbers.length}个）'),
-              content: SizedBox(
-                width: double.maxFinite,
+            return Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              child: SafeArea(
                 child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text('条件框名单（$sideName · ${numbers.length}个）',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
-                          ChoiceChip(
-                            label: const Text('福彩3D', style: TextStyle(fontSize: 12)),
-                            selected: currentSide == 1,
-                            onSelected: (_) => setDialogState(() => currentSide = 1),
+                          ActionChip(
+                            label: Text('福彩3D',
+                                style: TextStyle(fontSize: 12, color: currentSide == 1 ? Colors.white : AppColors.textPrimary)),
+                            onPressed: () => setDialogState(() => currentSide = 1),
+                            backgroundColor: currentSide == 1 ? AppColors.primary : AppColors.primary.withAlpha(20),
+                            side: BorderSide.none,
                           ),
                           const SizedBox(width: 8),
-                          ChoiceChip(
-                            label: const Text('排列三', style: TextStyle(fontSize: 12)),
-                            selected: currentSide == 2,
-                            onSelected: (_) => setDialogState(() => currentSide = 2),
+                          ActionChip(
+                            label: Text('排列三',
+                                style: TextStyle(fontSize: 12, color: currentSide == 2 ? Colors.white : AppColors.textPrimary)),
+                            onPressed: () => setDialogState(() => currentSide = 2),
+                            backgroundColor: currentSide == 2 ? AppColors.primary : AppColors.primary.withAlpha(20),
+                            side: BorderSide.none,
                           ),
                         ],
                       ),
@@ -455,6 +464,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                       const SizedBox(height: 12),
                       TextField(
                         controller: inputCtrl,
+                        maxLines: 2,
                         decoration: InputDecoration(
                           hintText: '123 456,789 支持空格/逗号/换行',
                           isDense: true,
@@ -462,47 +472,52 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          TextButton(
+                            onPressed: numbers.isEmpty
+                                ? null
+                                : () {
+                                    showDialog(
+                                      context: ctx,
+                                      builder: (confirmCtx) => AlertDialog(
+                                        title: const Text('清空名单'),
+                                        content: Text('确定清空$sideName条件框名单（共${numbers.length}个号码）？'),
+                                        actions: [
+                                          TextButton(onPressed: () => Navigator.pop(confirmCtx), child: const Text('取消')),
+                                          ElevatedButton(
+                                            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+                                            onPressed: () async {
+                                              Navigator.pop(confirmCtx);
+                                              await _clearCondNumbers(currentSide);
+                                              if (ctx.mounted) setDialogState(() {});
+                                              if (mounted) ToastUtil.success(context, '已清空${currentSide == 1 ? '福彩' : '体彩'}名单');
+                                            },
+                                            child: const Text('确认清空', style: TextStyle(color: Colors.white)),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                            child: Text('一键清空',
+                                style: TextStyle(fontSize: 12, color: numbers.isEmpty ? AppColors.textSecondary : AppColors.danger)),
+                          ),
+                          const Spacer(),
+                          ElevatedButton(
+                            onPressed: () async {
+                              await _saveCondNumbers(currentSide, inputCtrl.text);
+                              if (ctx.mounted) setDialogState(() {});
+                            },
+                            child: const Text('保存号码'),
+                          ),
+                          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭')),
+                        ],
+                      ),
                     ],
                   ),
                 ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: numbers.isEmpty
-                      ? null
-                      : () {
-                          showDialog(
-                            context: ctx,
-                            builder: (confirmCtx) => AlertDialog(
-                              title: const Text('清空名单'),
-                              content: Text('确定清空$sideName条件框名单（共${numbers.length}个号码）？'),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(confirmCtx), child: const Text('取消')),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
-                                  onPressed: () async {
-                                    Navigator.pop(confirmCtx);
-                                    await _clearCondNumbers(currentSide);
-                                    if (ctx.mounted) setDialogState(() {});
-                                    if (mounted) ToastUtil.success(context, '已清空${currentSide == 1 ? '福彩' : '体彩'}名单');
-                                  },
-                                  child: const Text('确认清空', style: TextStyle(color: Colors.white)),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                  child: Text('一键清空', style: TextStyle(fontSize: 12, color: numbers.isEmpty ? AppColors.textSecondary : AppColors.danger)),
-                ),
-                ElevatedButton(
-                  onPressed: () async {
-                    await _saveCondNumbers(currentSide, inputCtrl.text);
-                    if (ctx.mounted) setDialogState(() {});
-                  },
-                  child: const Text('保存号码'),
-                ),
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭')),
-              ],
             );
           },
         );
