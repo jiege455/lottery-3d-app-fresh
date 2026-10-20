@@ -637,8 +637,10 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                                 ? () async {
                                     final ok =
                                         await _saveCondNumbers(currentSide, preview.netNewNumbers);
-                                    if (ctx.mounted && ok) {
-                                      setDialogState(() => inputCtrl.clear());
+                                    if (ctx.mounted) {
+                                      setDialogState(() {
+                                        if (ok) inputCtrl.clear();
+                                      });
                                     }
                                   }
                                 : null,
