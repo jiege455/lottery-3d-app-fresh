@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../providers/ai_config_provider.dart';
+import '../../../services/ai/ai_provider_registry.dart';
 import '../../../widgets/toast.dart';
 
 class AiSettingsPage extends StatefulWidget {
@@ -18,6 +19,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   bool _isTesting = false;
   bool _obscureKey = true;
   bool _keyEdited = false;
+  String _selectedProviderId = AiProviderRegistry.defaultProviderId;
 
   @override
   void initState() {
@@ -28,11 +30,33 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   void _initFields() {
     if (!mounted) return;
     final provider = Provider.of<AiConfigProvider>(context, listen: false);
-    _modelController.text = provider.model;
-    _timeoutController.text = provider.timeoutSeconds.toString();
-    if (provider.hasApiKey) {
-      _apiKeyController.text = provider.maskedApiKey;
+    setState(() {
+      _selectedProviderId = provider.activeProviderId;
+      _modelController.text = provider.modelFor(_selectedProviderId);
+      _timeoutController.text = provider.timeoutSeconds.toString();
+      _syncKeyField(provider);
+    });
+  }
+
+  void _syncKeyField(AiConfigProvider provider) {
+    if (provider.hasApiKeyFor(_selectedProviderId)) {
+      _apiKeyController.text = provider.maskedApiKeyFor(_selectedProviderId);
+    } else {
+      _apiKeyController.clear();
     }
+    _keyEdited = false;
+  }
+
+  Future<void> _onProviderChanged(String providerId) async {
+    if (providerId == _selectedProviderId) return;
+    final provider = Provider.of<AiConfigProvider>(context, listen: false);
+    await provider.switchProvider(providerId);
+    if (!mounted) return;
+    setState(() {
+      _selectedProviderId = providerId;
+      _modelController.text = provider.modelFor(providerId);
+      _syncKeyField(provider);
+    });
   }
 
   @override
@@ -54,12 +78,12 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       return;
     }
     final provider = Provider.of<AiConfigProvider>(context, listen: false);
-    final success = await provider.saveApiKey(value);
+    final success = await provider.saveApiKeyFor(_selectedProviderId, value);
     if (!mounted) return;
     if (success) {
       ToastUtil.success(context, 'API Key已保存');
       setState(() {
-        _apiKeyController.text = provider.maskedApiKey;
+        _apiKeyController.text = provider.maskedApiKeyFor(_selectedProviderId);
         _keyEdited = false;
       });
     } else {
@@ -72,16 +96,17 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     setState(() => _isTesting = true);
     try {
       final provider = Provider.of<AiConfigProvider>(context, listen: false);
-      if (!provider.hasApiKey) {
-        ToastUtil.warning(context, '请先保存API Key');
+      final config = AiProviderRegistry.byId(_selectedProviderId);
+      if (!provider.hasApiKeyFor(_selectedProviderId)) {
+        ToastUtil.warning(context, '请先保存${config.displayName}的API Key');
         return;
       }
       final ok = await provider.testConnection();
       if (!mounted) return;
       if (ok) {
-        ToastUtil.success(context, 'API连接正常');
+        ToastUtil.success(context, '${config.displayName} API连接正常');
       } else {
-        ToastUtil.error(context, '连接失败，请检查API Key');
+        ToastUtil.error(context, '连接失败，请检查${config.displayName}的API Key');
       }
     } catch (e) {
       if (mounted) ToastUtil.error(context, '测试失败: $e');
@@ -92,7 +117,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
 
   Future<void> _saveModel() async {
     final provider = Provider.of<AiConfigProvider>(context, listen: false);
-    await provider.saveModel(_modelController.text.trim());
+    await provider.saveModelFor(_selectedProviderId, _modelController.text.trim());
     if (mounted) ToastUtil.success(context, '模型已保存');
   }
 
@@ -112,7 +137,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('清除AI配置'),
-        content: const Text('将清除API Key并禁用AI识别功能，确定继续？'),
+        content: const Text('将清除全部提供商（DeepSeek/智谱/Agnes AI）的API Key并禁用AI识别功能，确定继续？'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
           ElevatedButton(
@@ -123,8 +148,10 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
               await provider.clearConfig();
               if (!mounted) return;
               setState(() {
+                _selectedProviderId = AiProviderRegistry.defaultProviderId;
                 _apiKeyController.clear();
                 _keyEdited = false;
+                _modelController.text = provider.modelFor(_selectedProviderId);
               });
               ToastUtil.success(context, '已清除AI配置');
             },
@@ -151,6 +178,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           children: [
             _buildInfoCard(),
             const SizedBox(height: 16),
+            _buildProviderCard(provider),
+            const SizedBox(height: 16),
             _buildApiKeyCard(provider),
             const SizedBox(height: 16),
             _buildModelCard(),
@@ -168,6 +197,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   }
 
   Widget _buildInfoCard() {
+    final config = AiProviderRegistry.byId(_selectedProviderId);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -185,12 +215,19 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('DeepSeek AI 识别', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                Text('${config.displayName} AI 识别', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                 const SizedBox(height: 4),
                 Text(
                   '配置API Key后，规则解析失败时自动用AI理解非标准输入',
                   style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
+                if (config.freeNote != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    config.freeNote!,
+                    style: const TextStyle(fontSize: 10, color: AppColors.success),
+                  ),
+                ],
               ],
             ),
           ),
@@ -199,7 +236,63 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     );
   }
 
+  Widget _buildProviderCard(AiConfigProvider provider) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('AI提供商', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+            const SizedBox(height: 4),
+            Text(
+              '切换后立即生效，下一次AI识别发往所选提供商',
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: [
+                  for (final p in provider.providers)
+                    ButtonSegment<String>(
+                      value: p.providerId,
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(p.shortName, style: const TextStyle(fontSize: 13)),
+                          if (p.freeNote != null) ...[
+                            const SizedBox(width: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: AppColors.success.withAlpha(26),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Text(
+                                '免费',
+                                style: TextStyle(fontSize: 10, color: AppColors.success),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+                selected: {_selectedProviderId},
+                onSelectionChanged: (selection) => _onProviderChanged(selection.first),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildApiKeyCard(AiConfigProvider provider) {
+    final config = AiProviderRegistry.byId(_selectedProviderId);
+    final hasKey = provider.hasApiKeyFor(_selectedProviderId);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -208,14 +301,14 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           children: [
             const Text('API Key', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
             const SizedBox(height: 4),
-            Text('在 deepseek.com 获取API Key', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+            Text(config.keyGuide, style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
             const SizedBox(height: 12),
             TextField(
               controller: _apiKeyController,
               obscureText: _obscureKey,
               onChanged: (_) => setState(() => _keyEdited = true),
               decoration: InputDecoration(
-                hintText: '输入DeepSeek API Key',
+                hintText: '输入${config.displayName} API Key',
                 hintStyle: TextStyle(fontSize: 13, color: AppColors.textLight),
                 suffixIcon: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -260,9 +353,19 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                 ),
               ],
             ),
-            if (provider.hasApiKey && !_keyEdited) ...[
+            if (hasKey && !_keyEdited) ...[
               const SizedBox(height: 8),
-              Text('当前: ${provider.maskedApiKey}', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+              Text(
+                '当前: ${provider.maskedApiKeyFor(_selectedProviderId)}',
+                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              ),
+            ],
+            if (!hasKey) ...[
+              const SizedBox(height: 8),
+              Text(
+                '需为该提供商单独配置API Key',
+                style: TextStyle(fontSize: 11, color: AppColors.warning),
+              ),
             ],
           ],
         ),
@@ -271,6 +374,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   }
 
   Widget _buildModelCard() {
+    final config = AiProviderRegistry.byId(_selectedProviderId);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -279,12 +383,34 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           children: [
             const Text('模型标识', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
             const SizedBox(height: 4),
-            Text('DeepSeek模型名称，默认deepseek-chat', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+            Text(
+              '${config.displayName}模型名称，默认${config.defaultModel}',
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final m in config.presetModels)
+                  ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                    label: Text(m.label, style: const TextStyle(fontSize: 11)),
+                    selected: _modelController.text.trim() == m.modelId,
+                    onSelected: (_) {
+                      setState(() => _modelController.text = m.modelId);
+                    },
+                  ),
+              ],
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: _modelController,
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                hintText: 'deepseek-chat',
+                hintText: config.defaultModel,
                 hintStyle: TextStyle(fontSize: 13, color: AppColors.textLight),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -350,6 +476,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   }
 
   Widget _buildEnableCard(AiConfigProvider provider) {
+    final activeConfig = AiProviderRegistry.byId(provider.activeProviderId);
     return Card(
       child: SwitchListTile(
         secondary: CircleAvatar(
@@ -364,7 +491,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         value: provider.isEnabled,
         onChanged: (value) async {
           if (value && !provider.hasApiKey) {
-            ToastUtil.warning(context, '请先配置API Key');
+            ToastUtil.warning(context, '请先配置${activeConfig.displayName}的API Key');
             return;
           }
           await provider.saveEnabled(value);
@@ -384,7 +511,10 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           child: const Icon(Icons.delete_outline, color: AppColors.danger),
         ),
         title: const Text('清除配置', style: TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text('清除API Key并禁用AI识别', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        subtitle: Text(
+          '清除全部提供商的API Key并禁用AI识别',
+          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
         trailing: const Icon(Icons.chevron_right),
         onTap: _clearConfig,
       ),

@@ -94,12 +94,14 @@ class AiConfig {
   final String model;
   final bool enabled;
   final int timeoutSeconds;
+  final String providerId;
 
   const AiConfig({
     this.apiKey,
     this.model = 'deepseek-chat',
     this.enabled = false,
     this.timeoutSeconds = 30,
+    this.providerId = 'deepseek',
   });
 
   AiConfig copyWith({
@@ -107,12 +109,14 @@ class AiConfig {
     String? model,
     bool? enabled,
     int? timeoutSeconds,
+    String? providerId,
   }) {
     return AiConfig(
       apiKey: apiKey ?? this.apiKey,
       model: model ?? this.model,
       enabled: enabled ?? this.enabled,
       timeoutSeconds: timeoutSeconds ?? this.timeoutSeconds,
+      providerId: providerId ?? this.providerId,
     );
   }
 }

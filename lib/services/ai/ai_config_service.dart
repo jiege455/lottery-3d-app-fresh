@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:encrypt/encrypt.dart';
 
+import 'ai_provider_registry.dart';
+
 class AiConfigService {
   static const String _keyPrefix = 'ai_deepseek_';
   static const String _keyApiKey = '${_keyPrefix}api_key';
@@ -12,10 +14,22 @@ class AiConfigService {
   static const String _keyTimeout = '${_keyPrefix}timeout';
   static const String _keyEncKey = '${_keyPrefix}enc_key';
 
+  static const String _keyActiveProvider = 'ai_active_provider';
+  static const String _keyEnabledGlobal = 'ai_enabled';
+  static const String _keyTimeoutGlobal = 'ai_timeout';
+  static const String _keyMigrated = 'ai_config_migrated';
+  static const String _providerKeyPrefix = 'ai_provider_';
+
   static const String _defaultModel = 'deepseek-chat';
   static const int _defaultTimeout = 30;
   static const int _minTimeout = 10;
   static const int _maxTimeout = 60;
+
+  static String _apiKeyKeyFor(String providerId) =>
+      '${_providerKeyPrefix}${providerId}_api_key';
+
+  static String _modelKeyFor(String providerId) =>
+      '${_providerKeyPrefix}${providerId}_model';
 
   static Future<Key> _getOrCreateKey() async {
     final prefs = await SharedPreferences.getInstance();
@@ -58,7 +72,8 @@ class AiConfigService {
       final legacyKey = 'lottery3d_ai_obfuscate_v1';
       final bytes = base64.decode(encoded);
       final keyBytes = utf8.encode(legacyKey);
-      final result = List<int>.generate(bytes.length, (i) => bytes[i] ^ keyBytes[i % keyBytes.length]);
+      final result = List<int>.generate(
+          bytes.length, (i) => bytes[i] ^ keyBytes[i % keyBytes.length]);
       return utf8.decode(result);
     } catch (_) {
       return '';
@@ -80,58 +95,169 @@ class AiConfigService {
     return seconds;
   }
 
-  static Future<String?> getApiKey() async {
+  static Future<String> getActiveProviderId() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final encoded = prefs.getString(_keyApiKey);
+      final id = prefs.getString(_keyActiveProvider);
+      if (id == null || id.isEmpty || !AiProviderRegistry.exists(id)) {
+        return AiProviderRegistry.defaultProviderId;
+      }
+      return id;
+    } catch (_) {
+      return AiProviderRegistry.defaultProviderId;
+    }
+  }
+
+  static Future<void> saveActiveProviderId(String providerId) async {
+    if (!AiProviderRegistry.exists(providerId)) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_keyActiveProvider, providerId);
+    } catch (_) {}
+  }
+
+  static Future<String?> getApiKeyFor(String providerId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var encoded = prefs.getString(_apiKeyKeyFor(providerId));
+      var fromLegacy = false;
+      if ((encoded == null || encoded.isEmpty) &&
+          providerId == AiProviderRegistry.defaultProviderId) {
+        encoded = prefs.getString(_keyApiKey);
+        fromLegacy = true;
+      }
       if (encoded == null || encoded.isEmpty) return null;
       if (encoded.startsWith('v2:')) {
         final plain = await _decrypt(encoded);
-        return plain != null && plain.isNotEmpty ? plain : null;
+        if (plain == null || plain.isEmpty) return null;
+        if (fromLegacy) {
+          await prefs.setString(_apiKeyKeyFor(providerId), encoded);
+        }
+        return plain;
       }
       final plain = _legacyDeobfuscate(encoded);
       if (plain.isEmpty) return null;
-      await saveApiKey(plain);
+      await saveApiKeyFor(providerId, plain);
       return plain;
     } catch (_) {
       return null;
     }
   }
 
-  static Future<void> saveApiKey(String apiKey) async {
+  static Future<void> saveApiKeyFor(String providerId, String apiKey) async {
     try {
       final encoded = await _encrypt(apiKey);
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_keyApiKey, encoded);
+      await prefs.setString(_apiKeyKeyFor(providerId), encoded);
     } catch (_) {}
   }
 
-  static Future<void> clearApiKey() async {
+  static Future<void> clearApiKeyFor(String providerId) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_apiKeyKeyFor(providerId));
+      if (providerId == AiProviderRegistry.defaultProviderId) {
+        await prefs.remove(_keyApiKey);
+      }
+    } catch (_) {}
+  }
+
+  static Future<String> getModelFor(String providerId) async {
+    final fallback = AiProviderRegistry.byId(providerId).defaultModel;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var model = prefs.getString(_modelKeyFor(providerId));
+      if ((model == null || model.isEmpty) &&
+          providerId == AiProviderRegistry.defaultProviderId) {
+        model = prefs.getString(_keyModel);
+        if (model != null && model.isNotEmpty) {
+          await prefs.setString(_modelKeyFor(providerId), model);
+        }
+      }
+      if (model == null || model.isEmpty) return fallback;
+      return model;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  static Future<void> saveModelFor(String providerId, String model) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_modelKeyFor(providerId), model);
+    } catch (_) {}
+  }
+
+  static Future<void> clearAllApiKeys() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final config in AiProviderRegistry.all) {
+        await prefs.remove(_apiKeyKeyFor(config.providerId));
+      }
       await prefs.remove(_keyApiKey);
     } catch (_) {}
   }
 
-  static Future<String> getModel() async {
+  static Future<void> ensureMigrated() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(_keyModel) ?? _defaultModel;
-    } catch (_) {
-      return _defaultModel;
-    }
-  }
-
-  static Future<void> saveModel(String model) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_keyModel, model);
+      if (prefs.getBool(_keyMigrated) ?? false) return;
+      final existing =
+          prefs.getString(_apiKeyKeyFor(AiProviderRegistry.defaultProviderId));
+      if (existing != null && existing.isNotEmpty) {
+        await prefs.setBool(_keyMigrated, true);
+        return;
+      }
+      final legacyEncoded = prefs.getString(_keyApiKey);
+      if (legacyEncoded != null && legacyEncoded.isNotEmpty) {
+        if (legacyEncoded.startsWith('v2:')) {
+          final plain = await _decrypt(legacyEncoded);
+          if (plain != null && plain.isNotEmpty) {
+            await prefs.setString(
+                _apiKeyKeyFor(AiProviderRegistry.defaultProviderId),
+                legacyEncoded);
+          }
+        } else {
+          final plain = _legacyDeobfuscate(legacyEncoded);
+          if (plain.isNotEmpty) {
+            final encoded = await _encrypt(plain);
+            await prefs.setString(
+                _apiKeyKeyFor(AiProviderRegistry.defaultProviderId), encoded);
+          }
+        }
+      }
+      final newModel =
+          prefs.getString(_modelKeyFor(AiProviderRegistry.defaultProviderId));
+      if (newModel == null || newModel.isEmpty) {
+        final legacyModel = prefs.getString(_keyModel);
+        await prefs.setString(
+            _modelKeyFor(AiProviderRegistry.defaultProviderId),
+            (legacyModel == null || legacyModel.isEmpty)
+                ? _defaultModel
+                : legacyModel);
+      }
+      if (prefs.getBool(_keyEnabledGlobal) == null) {
+        await prefs.setBool(
+            _keyEnabledGlobal, prefs.getBool(_keyEnabled) ?? false);
+      }
+      if (prefs.getInt(_keyTimeoutGlobal) == null) {
+        await prefs.setInt(_keyTimeoutGlobal,
+            _clampTimeout(prefs.getInt(_keyTimeout) ?? _defaultTimeout));
+      }
+      final active = prefs.getString(_keyActiveProvider);
+      if (active == null || active.isEmpty) {
+        await prefs.setString(
+            _keyActiveProvider, AiProviderRegistry.defaultProviderId);
+      }
+      await prefs.setBool(_keyMigrated, true);
     } catch (_) {}
   }
 
   static Future<bool> getEnabled() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final value = prefs.getBool(_keyEnabledGlobal);
+      if (value != null) return value;
       return prefs.getBool(_keyEnabled) ?? false;
     } catch (_) {
       return false;
@@ -141,13 +267,15 @@ class AiConfigService {
   static Future<void> saveEnabled(bool enabled) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_keyEnabled, enabled);
+      await prefs.setBool(_keyEnabledGlobal, enabled);
     } catch (_) {}
   }
 
   static Future<int> getTimeout() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final value = prefs.getInt(_keyTimeoutGlobal);
+      if (value != null) return _clampTimeout(value);
       return _clampTimeout(prefs.getInt(_keyTimeout) ?? _defaultTimeout);
     } catch (_) {
       return _defaultTimeout;
@@ -157,7 +285,22 @@ class AiConfigService {
   static Future<void> saveTimeout(int seconds) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(_keyTimeout, _clampTimeout(seconds));
+      await prefs.setInt(_keyTimeoutGlobal, _clampTimeout(seconds));
     } catch (_) {}
   }
+
+  static Future<String?> getApiKey() =>
+      getApiKeyFor(AiProviderRegistry.defaultProviderId);
+
+  static Future<void> saveApiKey(String apiKey) =>
+      saveApiKeyFor(AiProviderRegistry.defaultProviderId, apiKey);
+
+  static Future<void> clearApiKey() =>
+      clearApiKeyFor(AiProviderRegistry.defaultProviderId);
+
+  static Future<String> getModel() =>
+      getModelFor(AiProviderRegistry.defaultProviderId);
+
+  static Future<void> saveModel(String model) =>
+      saveModelFor(AiProviderRegistry.defaultProviderId, model);
 }

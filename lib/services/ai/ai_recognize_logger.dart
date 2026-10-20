@@ -16,6 +16,7 @@ class AiRecognizeLogger {
     AiErrorType? errorType,
     String? errorMsg,
     String? preprocessInfo,
+    String? providerId,
   }) {
     try {
       final entry = <String, dynamic>{
@@ -31,6 +32,7 @@ class AiRecognizeLogger {
         'errorType': errorType?.name,
         'errorMsg': errorMsg,
         'preprocessInfo': preprocessInfo,
+        'provider': providerId,
       };
 
       _buffer.add(entry);
@@ -41,9 +43,11 @@ class AiRecognizeLogger {
       final successMark = success ? '✓' : '✗';
       final durationStr = '${duration.inMilliseconds}ms';
       final countStr = resultCount != null ? '${resultCount}条' : '-';
+      final providerStr =
+          providerId != null && providerId.isNotEmpty ? ' provider=$providerId' : '';
       final errStr = errorType != null ? ' [${errorType.name}] $errorMsg' : '';
       final preStr = preprocessInfo != null && preprocessInfo.isNotEmpty ? ' pre=$preprocessInfo' : '';
-      debugPrint('[AI识别] $successMark trigger=${trigger.name} duration=$durationStr count=$countStr$preStr$errStr');
+      debugPrint('[AI识别] $successMark trigger=${trigger.name} duration=$durationStr count=$countStr$providerStr$preStr$errStr');
     } catch (_) {}
   }
 

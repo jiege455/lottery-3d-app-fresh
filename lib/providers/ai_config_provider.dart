@@ -1,26 +1,59 @@
 import 'package:flutter/foundation.dart';
 import '../services/ai/ai_config_service.dart';
 import '../services/ai/ai_recognize_service.dart';
+import '../services/ai/ai_provider_registry.dart';
 
 class AiConfigProvider extends ChangeNotifier {
-  String? _apiKey;
-  String _model = 'deepseek-chat';
+  String _activeProviderId = AiProviderRegistry.defaultProviderId;
+  final Map<String, String?> _apiKeys = {};
+  final Map<String, String> _models = {};
   bool _enabled = false;
   int _timeoutSeconds = 30;
   bool _loaded = false;
 
+  String get activeProviderId => _activeProviderId;
+  AiProviderConfig get activeProvider =>
+      AiProviderRegistry.byId(_activeProviderId);
+  List<AiProviderConfig> get providers => AiProviderRegistry.all;
   bool get isEnabled => _enabled;
-  bool get hasApiKey => _apiKey != null && _apiKey!.isNotEmpty;
-  String get maskedApiKey => hasApiKey ? AiConfigService.maskApiKey(_apiKey!) : '';
-  String get model => _model;
   int get timeoutSeconds => _timeoutSeconds;
   bool get isLoaded => _loaded;
-  String? get apiKeyForRequest => hasApiKey ? _apiKey : null;
+
+  bool hasApiKeyFor(String providerId) {
+    final key = _apiKeys[providerId];
+    return key != null && key.isNotEmpty;
+  }
+
+  String maskedApiKeyFor(String providerId) {
+    final key = _apiKeys[providerId];
+    if (key == null || key.isEmpty) return '';
+    return AiConfigService.maskApiKey(key);
+  }
+
+  String modelFor(String providerId) {
+    final model = _models[providerId];
+    if (model == null || model.isEmpty) {
+      return AiProviderRegistry.byId(providerId).defaultModel;
+    }
+    return model;
+  }
+
+  bool get hasApiKey => hasApiKeyFor(_activeProviderId);
+  String get maskedApiKey => maskedApiKeyFor(_activeProviderId);
+  String get model => modelFor(_activeProviderId);
+  String? get apiKeyForRequest =>
+      hasApiKey ? _apiKeys[_activeProviderId] : null;
 
   Future<void> loadConfig() async {
     try {
-      _apiKey = await AiConfigService.getApiKey();
-      _model = await AiConfigService.getModel();
+      await AiConfigService.ensureMigrated();
+      _activeProviderId = await AiConfigService.getActiveProviderId();
+      for (final config in AiProviderRegistry.all) {
+        _apiKeys[config.providerId] =
+            await AiConfigService.getApiKeyFor(config.providerId);
+        _models[config.providerId] =
+            await AiConfigService.getModelFor(config.providerId);
+      }
       _enabled = await AiConfigService.getEnabled();
       _timeoutSeconds = await AiConfigService.getTimeout();
       _loaded = true;
@@ -31,29 +64,49 @@ class AiConfigProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> saveApiKey(String apiKey) async {
+  Future<void> switchProvider(String providerId) async {
+    if (!AiProviderRegistry.exists(providerId)) return;
+    if (providerId == _activeProviderId) return;
+    try {
+      await AiConfigService.saveActiveProviderId(providerId);
+      _activeProviderId = providerId;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('AiConfigProvider.switchProvider error: $e');
+    }
+  }
+
+  Future<bool> saveApiKeyFor(String providerId, String apiKey) async {
     if (apiKey.trim().isEmpty) return false;
     try {
-      await AiConfigService.saveApiKey(apiKey.trim());
-      _apiKey = apiKey.trim();
+      await AiConfigService.saveApiKeyFor(providerId, apiKey.trim());
+      _apiKeys[providerId] = apiKey.trim();
       notifyListeners();
       return true;
     } catch (e) {
-      debugPrint('AiConfigProvider.saveApiKey error: $e');
+      debugPrint('AiConfigProvider.saveApiKeyFor error: $e');
       return false;
     }
   }
 
-  Future<void> saveModel(String model) async {
+  Future<void> saveModelFor(String providerId, String model) async {
     try {
-      final value = model.trim().isEmpty ? 'deepseek-chat' : model.trim();
-      await AiConfigService.saveModel(value);
-      _model = value;
+      final value = model.trim().isEmpty
+          ? AiProviderRegistry.byId(providerId).defaultModel
+          : model.trim();
+      await AiConfigService.saveModelFor(providerId, value);
+      _models[providerId] = value;
       notifyListeners();
     } catch (e) {
-      debugPrint('AiConfigProvider.saveModel error: $e');
+      debugPrint('AiConfigProvider.saveModelFor error: $e');
     }
   }
+
+  Future<bool> saveApiKey(String apiKey) =>
+      saveApiKeyFor(_activeProviderId, apiKey);
+
+  Future<void> saveModel(String model) =>
+      saveModelFor(_activeProviderId, model);
 
   Future<void> saveEnabled(bool enabled) async {
     try {
@@ -77,10 +130,13 @@ class AiConfigProvider extends ChangeNotifier {
 
   Future<void> clearConfig() async {
     try {
-      await AiConfigService.clearApiKey();
+      await AiConfigService.clearAllApiKeys();
       await AiConfigService.saveEnabled(false);
-      _apiKey = null;
+      await AiConfigService
+          .saveActiveProviderId(AiProviderRegistry.defaultProviderId);
+      _apiKeys.clear();
       _enabled = false;
+      _activeProviderId = AiProviderRegistry.defaultProviderId;
       notifyListeners();
     } catch (e) {
       debugPrint('AiConfigProvider.clearConfig error: $e');
@@ -91,9 +147,10 @@ class AiConfigProvider extends ChangeNotifier {
     if (!hasApiKey) return false;
     try {
       return await AiRecognizeService.testConnection(
-        apiKey: _apiKey!,
-        model: _model,
+        apiKey: _apiKeys[_activeProviderId]!,
+        model: model,
         timeoutSeconds: 10,
+        providerId: _activeProviderId,
       );
     } catch (e) {
       debugPrint('AiConfigProvider.testConnection error: $e');

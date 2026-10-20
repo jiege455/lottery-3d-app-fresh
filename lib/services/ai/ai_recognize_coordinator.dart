@@ -1,6 +1,7 @@
 import '../../core/constants/play_types.dart';
 import '../../core/utils/batch_parser.dart';
 import '../../core/utils/keyword_rule_scanner.dart';
+import 'ai_config_service.dart';
 import 'ai_recognize_models.dart';
 import 'ai_recognize_service.dart';
 import 'ai_result_validator.dart';
@@ -65,6 +66,7 @@ class AiRecognizeCoordinator {
     }
 
     final stopwatch = Stopwatch()..start();
+    var providerId = 'deepseek';
     _isProcessing = true;
     _state = AiRecognizeState.loading;
     _lastErrorType = null;
@@ -130,12 +132,14 @@ class AiRecognizeCoordinator {
         }
       }
 
+      providerId = await AiConfigService.getActiveProviderId();
       final rawResponse = await AiRecognizeService.recognize(
         input: input,
         apiKey: apiKey,
         model: model,
         forcePlayType: forcePlayType,
         timeoutSeconds: timeoutSeconds,
+        providerId: providerId,
       );
 
       if (rawResponse.items.isEmpty) {
@@ -152,6 +156,7 @@ class AiRecognizeCoordinator {
           success: false,
           errorType: AiErrorType.emptyResult,
           errorMsg: _lastErrorMsg,
+          providerId: providerId,
         );
         return [];
       }
@@ -175,6 +180,7 @@ class AiRecognizeCoordinator {
           success: false,
           errorType: AiErrorType.parseFailed,
           errorMsg: '校验后无有效条目(filtered=${validationResult.filteredCount})',
+          providerId: providerId,
         );
         return [];
       }
@@ -206,6 +212,7 @@ class AiRecognizeCoordinator {
         duration: stopwatch.elapsed,
         success: true,
         preprocessInfo: preSummary,
+        providerId: providerId,
       );
       _saveLearningRecord(input, validationResult.validItems);
       return validationResult.validItems;
@@ -221,6 +228,7 @@ class AiRecognizeCoordinator {
         success: false,
         errorType: e.errorType,
         errorMsg: e.message,
+        providerId: providerId,
       );
       return [];
     } catch (e) {
@@ -235,6 +243,7 @@ class AiRecognizeCoordinator {
         success: false,
         errorType: AiErrorType.serviceUnavailable,
         errorMsg: e.toString(),
+        providerId: providerId,
       );
       return [];
     } finally {

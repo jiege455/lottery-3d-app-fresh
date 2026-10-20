@@ -3,13 +3,26 @@ import 'package:http/http.dart' as http;
 import '../../core/utils/chinese_slang_preprocessor.dart';
 import 'ai_recognize_models.dart';
 import 'ai_system_prompt_builder.dart';
+import 'ai_provider_registry.dart';
 
 class AiRecognizeService {
-  static const String _defaultEndpoint = 'https://api.deepseek.com/chat/completions';
   static const int _maxInputLength = 2000;
   static const int _maxRetries = 3;
   static const int _retryBaseDelayMs = 500;
   static const int _retryTotalWaitMs = 60000;
+
+  static AiErrorType classifyHttpError(int statusCode) {
+    if (statusCode == 401 || statusCode == 403) {
+      return AiErrorType.authFailed;
+    }
+    return AiErrorType.serviceUnavailable;
+  }
+
+  static bool isJsonModeUnsupported(int statusCode, String body) {
+    if (statusCode != 400) return false;
+    final lower = body.toLowerCase();
+    return lower.contains('response_format') || lower.contains('json_object');
+  }
 
   static String _buildSystemPrompt() {
     return AiSystemPromptBuilder.build();
@@ -33,8 +46,10 @@ class AiRecognizeService {
     String model = 'deepseek-chat',
     String? forcePlayType,
     int timeoutSeconds = 30,
-    String endpoint = _defaultEndpoint,
+    String providerId = 'deepseek',
+    http.Client? client,
   }) async {
+    final endpoint = AiProviderRegistry.endpointOf(providerId);
     final truncatedInput = _protectInputLength(input);
     final truncatedChars = input.length - truncatedInput.length;
     final normalizeResult = ChineseSlangPreprocessor.translateWithDiagnostics(truncatedInput);
@@ -42,7 +57,7 @@ class AiRecognizeService {
     final systemPrompt = _buildSystemPrompt();
     final userPrompt = _buildUserPrompt(normalizeResult.normalizedText, forcePlayType);
 
-    final requestBody = {
+    final requestBody = <String, dynamic>{
       'model': model,
       'messages': [
         {'role': 'system', 'content': systemPrompt},
@@ -51,85 +66,102 @@ class AiRecognizeService {
       'temperature': 0.3,
       'max_tokens': 4096,
       'response_format': {'type': 'json_object'},
+      if (providerId == 'zhipu') 'thinking': {'type': 'disabled'},
     };
 
-    http.Response? response;
-    int retryCount = 0;
-    int totalWaited = 0;
-
-    while (retryCount <= _maxRetries) {
-      try {
-        response = await http.post(
-          Uri.parse(endpoint),
-          headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Authorization': 'Bearer $apiKey',
-          },
-          body: jsonEncode(requestBody),
-        ).timeout(Duration(seconds: timeoutSeconds));
-      } catch (e) {
-        if (retryCount < _maxRetries) {
-          final delay = _retryBaseDelayMs * (1 << retryCount);
-          if (totalWaited + delay > _retryTotalWaitMs) break;
-          await Future.delayed(Duration(milliseconds: delay));
-          totalWaited += delay;
-          retryCount++;
-          continue;
-        }
-        if (e.toString().contains('Timeout') || e.toString().contains('timed out')) {
-          throw AiRecognizeException(AiErrorType.networkTimeout, 'AI识别请求超时(已重试$retryCount次)');
-        }
-        throw AiRecognizeException(AiErrorType.serviceUnavailable, '网络请求失败(已重试$retryCount次): $e');
-      }
-
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        throw const AiRecognizeException(AiErrorType.authFailed, 'API Key无效或无权限');
-      }
-
-      if (response.statusCode >= 500) {
-        if (retryCount < _maxRetries) {
-          final delay = _retryBaseDelayMs * (1 << retryCount);
-          if (totalWaited + delay > _retryTotalWaitMs) break;
-          await Future.delayed(Duration(milliseconds: delay));
-          totalWaited += delay;
-          retryCount++;
-          continue;
-        }
-        throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI服务暂不可用(已重试$retryCount次, ${response.statusCode})');
-      }
-
-      if (response.statusCode != 200) {
-        throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI服务异常(${response.statusCode})');
-      }
-
-      break;
-    }
-
-    if (response == null) {
-      throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI请求失败(重试耗尽)');
-    }
-
-    String rawContent;
+    final httpClient = client ?? http.Client();
+    final isOwnedClient = client == null;
     try {
-      final jsonResponse = jsonDecode(response.body) as Map<String, dynamic>;
-      final choices = jsonResponse['choices'] as List?;
-      if (choices == null || choices.isEmpty) {
-        throw const AiRecognizeException(AiErrorType.parseFailed, 'AI返回数据格式异常: 无choices');
-      }
-      final message = (choices[0] as Map<String, dynamic>)['message'] as Map<String, dynamic>?;
-      rawContent = (message?['content'] ?? '').toString();
-    } catch (e) {
-      if (e is AiRecognizeException) rethrow;
-      throw AiRecognizeException(AiErrorType.parseFailed, 'AI返回JSON解析失败: $e');
-    }
+      http.Response? response;
+      int retryCount = 0;
+      int totalWaited = 0;
+      var effectiveBody = requestBody;
+      var jsonModeDowngraded = false;
 
-    final items = _parseAiContent(rawContent);
-    return AiRawResponse(
-      rawText: rawContent,
-      items: items,
-      truncatedChars: truncatedChars,
-      slangHits: normalizeResult.hits,
-    );
+      while (retryCount <= _maxRetries) {
+        try {
+          response = await httpClient.post(
+            Uri.parse(endpoint),
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Authorization': 'Bearer $apiKey',
+            },
+            body: jsonEncode(effectiveBody),
+          ).timeout(Duration(seconds: timeoutSeconds));
+        } catch (e) {
+          if (retryCount < _maxRetries) {
+            final delay = _retryBaseDelayMs * (1 << retryCount);
+            if (totalWaited + delay > _retryTotalWaitMs) break;
+            await Future.delayed(Duration(milliseconds: delay));
+            totalWaited += delay;
+            retryCount++;
+            continue;
+          }
+          if (e.toString().contains('Timeout') || e.toString().contains('timed out')) {
+            throw AiRecognizeException(AiErrorType.networkTimeout, 'AI识别请求超时(已重试$retryCount次)');
+          }
+          throw AiRecognizeException(AiErrorType.serviceUnavailable, '网络请求失败(已重试$retryCount次): $e');
+        }
+
+        if (response.statusCode == 401 || response.statusCode == 403) {
+          throw const AiRecognizeException(AiErrorType.authFailed, 'API Key无效或无权限');
+        }
+
+        if (response.statusCode == 429 || response.statusCode >= 500) {
+          if (retryCount < _maxRetries) {
+            final delay = _retryBaseDelayMs * (1 << retryCount);
+            if (totalWaited + delay > _retryTotalWaitMs) break;
+            await Future.delayed(Duration(milliseconds: delay));
+            totalWaited += delay;
+            retryCount++;
+            continue;
+          }
+          throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI服务暂不可用(已重试$retryCount次, ${response.statusCode})');
+        }
+
+        if (response.statusCode == 400 &&
+            !jsonModeDowngraded &&
+            isJsonModeUnsupported(response.statusCode, response.body)) {
+          effectiveBody = {...requestBody}..remove('response_format');
+          jsonModeDowngraded = true;
+          continue;
+        }
+
+        if (response.statusCode != 200) {
+          throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI服务异常(${response.statusCode})');
+        }
+
+        break;
+      }
+
+      if (response == null) {
+        throw AiRecognizeException(AiErrorType.serviceUnavailable, 'AI请求失败(重试耗尽)');
+      }
+
+      String rawContent;
+      try {
+        final jsonResponse = jsonDecode(response.body) as Map<String, dynamic>;
+        final choices = jsonResponse['choices'] as List?;
+        if (choices == null || choices.isEmpty) {
+          throw const AiRecognizeException(AiErrorType.parseFailed, 'AI返回数据格式异常: 无choices');
+        }
+        final message = (choices[0] as Map<String, dynamic>)['message'] as Map<String, dynamic>?;
+        rawContent = (message?['content'] ?? '').toString();
+      } catch (e) {
+        if (e is AiRecognizeException) rethrow;
+        throw AiRecognizeException(AiErrorType.parseFailed, 'AI返回JSON解析失败: $e');
+      }
+
+      final items = _parseAiContent(rawContent);
+      return AiRawResponse(
+        rawText: rawContent,
+        items: items,
+        truncatedChars: truncatedChars,
+        slangHits: normalizeResult.hits,
+      );
+    } finally {
+      if (isOwnedClient) httpClient.close();
+    }
   }
 
   static List<AiRecognizeItem> _parseAiContent(String content) {
@@ -175,8 +207,12 @@ class AiRecognizeService {
     required String apiKey,
     String model = 'deepseek-chat',
     int timeoutSeconds = 10,
-    String endpoint = _defaultEndpoint,
+    String providerId = 'deepseek',
+    http.Client? client,
   }) async {
+    final endpoint = AiProviderRegistry.endpointOf(providerId);
+    final httpClient = client ?? http.Client();
+    final isOwnedClient = client == null;
     try {
       final requestBody = {
         'model': model,
@@ -186,7 +222,7 @@ class AiRecognizeService {
         'max_tokens': 10,
       };
 
-      final response = await http.post(
+      final response = await httpClient.post(
         Uri.parse(endpoint),
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
@@ -198,6 +234,8 @@ class AiRecognizeService {
       return response.statusCode == 200;
     } catch (_) {
       return false;
+    } finally {
+      if (isOwnedClient) httpClient.close();
     }
   }
 }
