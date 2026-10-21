@@ -222,22 +222,22 @@ class BatchInput extends StatelessWidget {
             GestureDetector(
               onLongPress: (isAiProcessing || controller.text.trim().isEmpty) ? null : onAiForceRecognize,
               child: SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: (isAiProcessing || controller.text.trim().isEmpty) ? null : onAiRecognize,
-                icon: isAiProcessing
-                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Icon(Icons.auto_awesome, size: 16),
-                label: Text(isAiProcessing ? 'AI识别中...' : 'AI识别', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF6366F1),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  elevation: 0,
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: (isAiProcessing || controller.text.trim().isEmpty) ? null : onAiRecognize,
+                  icon: isAiProcessing
+                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.auto_awesome, size: 16),
+                  label: Text(isAiProcessing ? 'AI识别中...' : 'AI识别', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF6366F1),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    elevation: 0,
+                  ),
                 ),
               ),
-            ),
             ),
           ],
         ],
