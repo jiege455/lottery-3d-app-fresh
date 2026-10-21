@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+30',
+      'buildTime': '2026-10-21 21:46',
+      'summary': 'feat(ai): 长按AI按钮强制识别绕过用户习惯层与清除习惯记录入口',
+    },
+{
       'version': '8.0.0+29',
       'buildTime': '2026-10-21 17:48',
       'summary': 'fix(multiplier): 条件框导出彩种约束——彩种筛选选福只导福彩直选',
