@@ -5,6 +5,7 @@ import '../../../providers/ai_config_provider.dart';
 import '../../../services/ai/ai_config_service.dart';
 import '../../../services/ai/ai_provider_registry.dart';
 import '../../../services/ai/ai_recognize_models.dart';
+import '../../../services/ai/pattern/user_pattern_store.dart';
 import '../../../widgets/toast.dart';
 
 class AiSettingsPage extends StatefulWidget {
@@ -243,6 +244,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
             _buildEnableCard(provider),
             const SizedBox(height: 16),
             _buildClearCard(),
+            const SizedBox(height: 12),
+            _buildClearUserPatternsCard(),
             const SizedBox(height: 32),
           ],
         ),
@@ -638,6 +641,49 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         ),
         trailing: const Icon(Icons.chevron_right),
         onTap: _clearConfig,
+      ),
+    );
+  }
+
+  /// 清除用户习惯记录（仅 learned_patterns 单表，幂等；不影响 Key/提供商/投注记录）
+  Future<void> _clearUserPatterns() async {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('清除用户习惯记录'),
+        content: const Text(
+            '将清空全部已学习的输入习惯映射（不影响API Key、提供商配置与投注记录），清除后AI识别将重新开始学习，确定继续？'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await UserPatternStore.clear();
+              if (!mounted) return;
+              ToastUtil.success(context, '已清除用户习惯记录');
+            },
+            child: const Text('确认清除', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClearUserPatternsCard() {
+    return Card(
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: AppColors.danger.withAlpha(26),
+          child: const Icon(Icons.psychology, color: AppColors.danger),
+        ),
+        title: const Text('清除用户习惯记录', style: TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: const Text(
+          '清空已学习的输入习惯映射，下次识别重新学习',
+          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _clearUserPatterns,
       ),
     );
   }

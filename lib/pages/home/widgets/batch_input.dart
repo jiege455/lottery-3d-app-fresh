@@ -5,8 +5,9 @@ class BatchInput extends StatelessWidget {
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final VoidCallback? onAiRecognize;
+  final VoidCallback? onAiForceRecognize;
   final bool isAiProcessing;
-  const BatchInput({super.key, required this.controller, required this.onChanged, this.onAiRecognize, this.isAiProcessing = false});
+  const BatchInput({super.key, required this.controller, required this.onChanged, this.onAiRecognize, this.onAiForceRecognize, this.isAiProcessing = false});
 
   void _showExamples(BuildContext context) {
     showModalBottomSheet(
@@ -218,7 +219,9 @@ class BatchInput extends StatelessWidget {
           const Text('提示：每行一条或用分隔符拆分，双飞、跨度等整行不拆分', style: TextStyle(fontSize: 11, color: AppColors.textLight)),
           if (onAiRecognize != null) ...[
             const SizedBox(height: 8),
-            SizedBox(
+            GestureDetector(
+              onLongPress: (isAiProcessing || controller.text.trim().isEmpty) ? null : onAiForceRecognize,
+              child: SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed: (isAiProcessing || controller.text.trim().isEmpty) ? null : onAiRecognize,
@@ -234,6 +237,7 @@ class BatchInput extends StatelessWidget {
                   elevation: 0,
                 ),
               ),
+            ),
             ),
           ],
         ],

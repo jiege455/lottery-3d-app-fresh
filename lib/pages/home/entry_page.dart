@@ -229,6 +229,79 @@ class _EntryPageState extends State<EntryPage> {
     }
   }
 
+  /// 长按AI识别：跳过L1本地规则与L2用户习惯层，强制走L3 AI重新识别
+  /// （成功后覆盖旧习惯映射；与点按的差异仅：recognizeForceAi入口、manualForce
+  /// 触发日志、busy检查通过后的强制告知Toast）
+  Future<void> _onAiForceRecognize() async {
+    final input = _inputController.text.trim();
+    if (input.isEmpty) return;
+
+    final aiConfig = Provider.of<AiConfigProvider>(context, listen: false);
+    if (!aiConfig.hasApiKey) {
+      showDialog(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('需要配置AI'),
+        content: const Text('请先配置DeepSeek API Key后才能使用AI识别功能'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          ElevatedButton(
+            onPressed: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => const AiSettingsPage())); },
+            child: const Text('去设置'),
+          ),
+        ],
+      ));
+      return;
+    }
+    if (!aiConfig.isEnabled) {
+      ToastUtil.warning(context, 'AI识别未启用，请在管理页设置中开启');
+      return;
+    }
+    if (_aiCoordinator.isProcessing) return;
+
+    ToastUtil.warning(context, '已强制AI识别，忽略用户习惯');
+
+    setState(() {});
+
+    final settings = Provider.of<SettingsProvider>(context, listen: false);
+    final result = await _aiCoordinator.recognizeForceAi(
+      input: input,
+      apiKey: aiConfig.apiKeyForRequest!,
+      trigger: AiTriggerType.manualForce,
+      model: aiConfig.model,
+      forcePlayType: _selectedPlayType == 'auto' ? null : _selectedPlayType,
+      timeoutSeconds: aiConfig.timeoutSeconds,
+      lotteryType: settings.defaultLotteryType,
+    );
+
+    if (!mounted) return;
+
+    if (result.isEmpty) {
+      setState(() {});
+      if (_aiCoordinator.lastErrorMsg != null) {
+        ToastUtil.warning(context, _aiCoordinator.lastErrorMsg!);
+      }
+      return;
+    }
+
+    final perBetAmount = double.tryParse(_multiplierController.text) ?? 2.0;
+    setState(() {
+      _parsedItems = result;
+      for (final item in _parsedItems) {
+        item.baseAmount = settings.getPlayTypeAmount(item.playType);
+        if (!item.isMultiplierCustomized && (item.multiplier - 1.0).abs() < 0.001) {
+          item.multiplier = item.baseAmount > 0 ? perBetAmount / item.baseAmount : 1.0;
+        }
+      }
+      if (settings.autoConvertToSingle) {
+        final singleBaseAmount = settings.getPlayTypeAmount('single');
+        _parsedItems = PlayTypeExpander.convertItems(_parsedItems, singleBaseAmount: singleBaseAmount);
+      }
+    });
+    ToastUtil.success(context, 'AI识别成功，识别到${result.length}条');
+    if (_aiCoordinator.lastFilterInfo != null) {
+      ToastUtil.warning(context, _aiCoordinator.lastFilterInfo!);
+    }
+  }
+
   int get _totalBetCount => _parsedItems.length;
 
   double get _totalAmount {
@@ -480,7 +553,7 @@ class _EntryPageState extends State<EntryPage> {
             const SizedBox(height: 4),
             // 福彩3D/排列三切换按钮，放在输入框正上方
             _buildLotterySwitcher(),
-            BatchInput(controller: _inputController, onChanged: _onInputChanged, onAiRecognize: _onAiRecognize, isAiProcessing: _aiCoordinator.isProcessing),
+            BatchInput(controller: _inputController, onChanged: _onInputChanged, onAiRecognize: _onAiRecognize, onAiForceRecognize: _onAiForceRecognize, isAiProcessing: _aiCoordinator.isProcessing),
             const SizedBox(height: 4),
             _buildMultiplierSection(),
             const SizedBox(height: 12),

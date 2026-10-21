@@ -3,7 +3,7 @@ import '../../core/utils/slang_normalize_result.dart';
 
 enum AiRecognizeState { idle, loading, success, failed }
 
-enum AiTriggerType { autoFallback, manual }
+enum AiTriggerType { autoFallback, manual, manualForce }
 
 enum AiErrorType { networkTimeout, authFailed, parseFailed, serviceUnavailable, emptyResult, busy }
 

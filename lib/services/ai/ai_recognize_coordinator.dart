@@ -76,6 +76,52 @@ class AiRecognizeCoordinator {
     int timeoutSeconds = 30,
     int lotteryType = 1,
   }) async {
+    return _recognizeCore(
+      input: input,
+      apiKey: apiKey,
+      trigger: trigger,
+      model: model,
+      forcePlayType: forcePlayType,
+      timeoutSeconds: timeoutSeconds,
+      lotteryType: lotteryType,
+      skipLocalLayers: false,
+    );
+  }
+
+  /// 长按强制AI识别入口：跳过 L1 本地规则与 L2 用户习惯层，直接走 L3 AI 兜底
+  /// （成功后经既有 insertOrUpdate 覆盖旧习惯映射；失败不学习，旧映射保留）。
+  /// 签名与 [recognize] 完全同构；单次生效，无任何持久状态。
+  Future<List<ParsedItem>> recognizeForceAi({
+    required String input,
+    required String apiKey,
+    required AiTriggerType trigger,
+    String model = 'deepseek-chat',
+    String? forcePlayType,
+    int timeoutSeconds = 30,
+    int lotteryType = 1,
+  }) async {
+    return _recognizeCore(
+      input: input,
+      apiKey: apiKey,
+      trigger: trigger,
+      model: model,
+      forcePlayType: forcePlayType,
+      timeoutSeconds: timeoutSeconds,
+      lotteryType: lotteryType,
+      skipLocalLayers: true,
+    );
+  }
+
+  Future<List<ParsedItem>> _recognizeCore({
+    required String input,
+    required String apiKey,
+    required AiTriggerType trigger,
+    String model = 'deepseek-chat',
+    String? forcePlayType,
+    int timeoutSeconds = 30,
+    int lotteryType = 1,
+    required bool skipLocalLayers,
+  }) async {
     if (_isProcessing) {
       _lastErrorType = AiErrorType.busy;
       _lastErrorMsg = getErrorMessage(AiErrorType.busy);
@@ -118,7 +164,7 @@ class AiRecognizeCoordinator {
         return [];
       }
 
-      if (forcePlayType == null || forcePlayType == 'auto') {
+      if (!skipLocalLayers && (forcePlayType == null || forcePlayType == 'auto')) {
         final l1Result = KeywordRuleScanner.scan(input: input, lotteryType: lotteryType);
         if (l1Result.hit) {
           _state = AiRecognizeState.success;
