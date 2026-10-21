@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+32',
+      'buildTime': '2026-10-22 00:01',
+      'summary': 'ui(multiplier): 彩种筛选行「全部」移至最右防误触',
+    },
+{
       'version': '8.0.0+31',
       'buildTime': '2026-10-21 22:29',
       'summary': 'style(ai): 长按手势包裹块缩进对齐修正',
