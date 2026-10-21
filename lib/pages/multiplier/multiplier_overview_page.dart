@@ -1174,11 +1174,11 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                 // 彩种筛选切换按钮
                 Row(
                   children: [
-                    _buildLotteryChip('全部', 0),
-                    const SizedBox(width: 8),
                     _buildLotteryChip('福彩3D', 1),
                     const SizedBox(width: 8),
                     _buildLotteryChip('排列三', 2),
+                    const SizedBox(width: 8),
+                    _buildLotteryChip('全部', 0),
                   ],
                 ),
                 // 胆码+形态筛选（仅在福彩3D或排列三分类下显示）
