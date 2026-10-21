@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/constants/play_types.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/condition_filter_store.dart';
+import '../../core/utils/sum_value_filter.dart';
 import '../../models/bet_record.dart';
 import '../../providers/bet_provider.dart';
 import '../../widgets/toast.dart';
@@ -53,6 +54,8 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   final Set<int> _selectedDanCodes = {};
   // 形态筛选：'all'=不限, 'group3'=组三, 'group6'=组六
   String _formFilter = 'all';
+  // 已选和值集合（0-27，无上限，OR关系过滤），内存态非持久化
+  final Set<int> _selectedSumValues = {};
   // 条件框开关：开启时导出直选记录由条件框名单筛选（替代勾选）
   bool _condFilterEnabled = false;
   // 条件框福彩名单（3位号码字符串）
@@ -136,6 +139,12 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return d0 == d1 || d1 == d2 || d0 == d2;
   }
 
+  /// 和值过滤（OR关系）：号码各位数字之和 ∈ 已选和值集合即通过
+  /// - 和值集合为空 → 不过滤（返回true）
+  /// - 非三码号码 → 不参与过滤（返回true，原样保留）
+  /// 豹子号正常参与（000→0），无选中上限
+  bool _matchSumValue(String number) => matchSumValue(number, _selectedSumValues);
+
   /// 从Provider加载所有投注记录，并应用默认筛选和排序
   void _loadData() {
     final provider = Provider.of<BetProvider>(context, listen: false);
@@ -153,6 +162,11 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     // 应用彩种筛选
     if (_lotteryTypeFilter > 0) {
       list = list.where((b) => b.lotteryType == _lotteryTypeFilter).toList();
+    }
+
+    // 应用和值过滤（OR关系，仅作用于3位纯数字号码，豹子正常参与）
+    if (_selectedSumValues.isNotEmpty) {
+      list = list.where((b) => _matchSumValue(b.number)).toList();
     }
 
     // 应用胆码过滤（OR关系，仅作用于3位纯数字号码）
@@ -248,6 +262,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     _maxCtrl.clear();
     _searchCtrl.clear();
     _selectedDanCodes.clear();
+    _selectedSumValues.clear();
     setState(() {
       _lotteryTypeFilter = 0;
       _formFilter = 'all';
@@ -1167,6 +1182,9 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                 // 胆码+形态筛选（仅在福彩3D或排列三分类下显示）
                 if (_lotteryTypeFilter == 1 || _lotteryTypeFilter == 2) ...[
                   const SizedBox(height: 10),
+                  // 和值筛选行（位于胆码行上方）
+                  _buildSumValueRow(),
+                  const SizedBox(height: 8),
                   // 胆码选择行
                   _buildDanCodeRow(),
                   const SizedBox(height: 8),
@@ -1513,6 +1531,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
           if (type == 0) {
             _selectedDanCodes.clear();
             _formFilter = 'all';
+            _selectedSumValues.clear();
           }
         });
         _applyFilterAndSort();
@@ -1647,6 +1666,99 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       backgroundColor: isSelected ? AppColors.primary : AppColors.primary.withAlpha(20),
       side: BorderSide.none,
       visualDensity: VisualDensity.compact,
+    );
+  }
+
+  /// 构建和值筛选行：0-13 / 14-27 两排横向滚动 Chip（多选OR），尾部清除按钮
+  Widget _buildSumValueRow() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('和值:', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            const SizedBox(width: 6),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        for (int v = 0; v <= 13; v++) ...[
+                          _buildSumChip(v),
+                          if (v < 13) const SizedBox(width: 4),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        for (int v = 14; v <= 27; v++) ...[
+                          _buildSumChip(v),
+                          if (v < 27) const SizedBox(width: 4),
+                        ],
+                        if (_selectedSumValues.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          ActionChip(
+                            label: const Text('清除', style: TextStyle(fontSize: 11)),
+                            onPressed: () {
+                              setState(_selectedSumValues.clear);
+                              _applyFilterAndSort();
+                            },
+                            backgroundColor: Colors.grey.withAlpha(40),
+                            side: BorderSide.none,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_selectedSumValues.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              '已选: ${_selectedSumValues.length}/28（任一命中即显示）',
+              style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 构建单个和值Chip（视觉规格对齐胆码Chip）
+  Widget _buildSumChip(int value) {
+    final isSelected = _selectedSumValues.contains(value);
+    return ActionChip(
+      label: Text(
+        '$value',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: isSelected ? Colors.white : AppColors.textPrimary,
+        ),
+      ),
+      onPressed: () {
+        setState(() {
+          if (isSelected) {
+            _selectedSumValues.remove(value);
+          } else {
+            _selectedSumValues.add(value);
+          }
+        });
+        _applyFilterAndSort();
+      },
+      backgroundColor: isSelected ? AppColors.primary : AppColors.primary.withAlpha(20),
+      side: BorderSide.none,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 2),
     );
   }
 }
