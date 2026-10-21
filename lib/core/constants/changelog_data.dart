@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+29',
+      'buildTime': '2026-10-21 17:48',
+      'summary': 'fix(multiplier): 条件框导出彩种约束——彩种筛选选福只导福彩直选',
+    },
+{
       'version': '8.0.0+28',
       'buildTime': '2026-10-21 16:41',
       'summary': 'feat(multiplier): 倍数总览新增和值显示筛选',
