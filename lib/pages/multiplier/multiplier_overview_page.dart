@@ -730,6 +730,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       fuNumbers: _condFuNumbers,
       tiNumbers: _condTiNumbers,
       sortDesc: _sortDesc,
+      lotteryTypeFilter: _lotteryTypeFilter,
     ).totalCount;
   }
 
@@ -768,6 +769,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         fuNumbers: _condFuNumbers,
         tiNumbers: _condTiNumbers,
         sortDesc: _sortDesc,
+        lotteryTypeFilter: _lotteryTypeFilter,
       );
       candidateBets = built.candidates;
       isIncluded = (_) => true;

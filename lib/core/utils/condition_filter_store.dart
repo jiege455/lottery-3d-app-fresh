@@ -83,11 +83,15 @@ CondExportCandidates buildExportCandidates({
   required Set<String> fuNumbers,
   required Set<String> tiNumbers,
   required bool sortDesc,
+  int lotteryTypeFilter = 0,
 }) {
   final byKey = <String, List<BetRecord>>{};
   for (final bet in allBets) {
     if (bet.id == null) continue;
     if (bet.remainingMultiplier <= 0.001) continue;
+    if (lotteryTypeFilter > 0 && bet.lotteryType != lotteryTypeFilter) {
+      continue;
+    }
     if (!isConditionHit(
       playType: bet.playType,
       number: bet.number,
