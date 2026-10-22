@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+34',
+      'buildTime': '2026-10-23 02:20',
+      'summary': 'fix(parser): 转圈玩法名在前输入支持与三类边界修复',
+    },
+{
       'version': '8.0.0+33',
       'buildTime': '2026-10-22 22:50',
       'summary': 'ui(multiplier): 空态筛选摘要与一键清除——筛选残留可感知可恢复',
