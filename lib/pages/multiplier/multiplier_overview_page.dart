@@ -270,6 +270,64 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     _applyFilterAndSort();
   }
 
+  /// 收集当前生效的筛选维度摘要（空态提示用；排序不算筛选）
+  List<String> _activeFilterSummary() {
+    final items = <String>[];
+    if (_lotteryTypeFilter == 1) items.add('彩种:福彩3D');
+    if (_lotteryTypeFilter == 2) items.add('彩种:排列三');
+    if (_selectedSumValues.isNotEmpty) {
+      final sums = _selectedSumValues.toList()..sort();
+      items.add('和值已选${_selectedSumValues.length}个($sums)');
+    }
+    if (_selectedDanCodes.isNotEmpty) {
+      final dans = _selectedDanCodes.toList()..sort();
+      items.add('胆码已选${_selectedDanCodes.length}个($dans)');
+    }
+    if (_formFilter != 'all') {
+      items.add('形态:${_formFilter == 'group3' ? '组三' : '组六'}');
+    }
+    final search = _searchCtrl.text.trim();
+    if (search.isNotEmpty) items.add('搜索「$search」');
+    final minT = _minCtrl.text.trim();
+    final maxT = _maxCtrl.text.trim();
+    if (minT.isNotEmpty || maxT.isNotEmpty) items.add('剩余范围:$minT~$maxT');
+    return items;
+  }
+
+  /// 空态：显示生效筛选摘要与一键清除（筛选残留可感知可恢复）
+  Widget _buildEmptyState() {
+    final active = _activeFilterSummary();
+    final hasData = _allBets.isNotEmpty;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('没有符合条件的记录',
+                style: TextStyle(color: AppColors.textSecondary)),
+            if (active.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                '当前生效筛选：${active.join(' · ')}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, color: AppColors.warning),
+              ),
+              if (hasData) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _clearFilter,
+                  icon: const Icon(Icons.filter_alt_off, size: 16),
+                  label: const Text('一键清除筛选', style: TextStyle(fontSize: 13)),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   /// 判断某条记录是否已完全导出（剩余倍数接近0）
   bool _isFullyExported(BetRecord bet) => bet.remainingMultiplier <= 0.001;
 
@@ -1312,7 +1370,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
           // 主网格列表（一行3列）
           Expanded(
             child: _filteredBets.isEmpty
-                ? const Center(child: Text('没有符合条件的记录', style: TextStyle(color: AppColors.textSecondary)))
+                ? _buildEmptyState()
                 : GridView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
