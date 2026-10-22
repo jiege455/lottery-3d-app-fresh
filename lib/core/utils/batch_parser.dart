@@ -136,7 +136,7 @@ class BatchParser {
   // 双飞多组：匹配"双飞12 23 34"或"双飞12*5 23"（多组2位数）
   static final RegExp _shuangFeiMultiRegex = RegExp(r'^双飞\s*(\d.*)$');
 
-  static final RegExp _zhuanQuanRegex = RegExp(r'^(\d{2,9})\s*转圈组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(倍|米|元)?$');
+  static final RegExp _zhuanQuanRegex = RegExp(r'^(\d{2,10})\s*转圈组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(倍|米|元)?$');
 
   static final RegExp _zhanBianRegex = RegExp(r'^(\d{1,7})\s*沾边组([六三63])\s*([*×xX]?\d*\.?\d*)\s*(倍|米|元)?$');
 
@@ -807,9 +807,47 @@ class BatchParser {
       final moneySuffix = match.group(4);
 
       final count = digits.length;
-      if (count < 2 || count > 9) {
+      if (count < 2 || count > 10) {
         normalLines.add(trimmed);
         continue;
+      }
+      // 10位唯一数字（0123456789）= 全包语义
+      if (count == 10) {
+        final allCode = (typeHint == '六' || typeHint == '6') ? 'zq6_all' : 'zq3_all';
+        final allConfig = PlayTypes.getByCode(allCode);
+        if (allConfig != null) {
+          final allMult = _calcMoneyMultiplier(multStr, moneySuffix, allConfig.baseAmount);
+          hasZq = true;
+          results.addAll(expandZqItem(ParsedItem(
+            number: digits.join(),
+            playType: allConfig.code,
+            playTypeName: allConfig.name,
+            multiplier: allMult,
+            color: allConfig.color,
+            baseAmount: allConfig.baseAmount,
+          )));
+          continue;
+        }
+      }
+
+      // 组六遇3位含重复数字（如448）自动降级基础组三（448/484/844三注排列）
+      final rawDigits = match.group(1)!;
+      if ((typeHint == '六' || typeHint == '6') &&
+          rawDigits.length == 3 && count < 3) {
+        final g3Config = PlayTypes.getByCode('group3');
+        if (g3Config != null) {
+          final g3Mult = _calcMoneyMultiplier(multStr, moneySuffix, g3Config.baseAmount);
+          hasZq = true;
+          results.add(ParsedItem(
+            number: rawDigits,
+            playType: g3Config.code,
+            playTypeName: g3Config.name,
+            multiplier: g3Mult,
+            color: g3Config.color,
+            baseAmount: g3Config.baseAmount,
+          ));
+          continue;
+        }
       }
 
       String playTypeCode;
@@ -2009,6 +2047,10 @@ class BatchParser {
           if (!isG6 && n >= 2 && n <= 9) return ('zq3_$n', numbers);
         }
       }
+      // 无码数标注时自动按号码位数推断（转圈组六 481 → zq6_3；转圈组三 48 → zq3_2）
+      if (numbers.trim().isNotEmpty) {
+        return (isG6 ? 'zq6_auto' : 'zq3_auto', numbers);
+      }
     }
 
     // 5b. 复试 = 复式的别名（复试三码 → fs_3）
@@ -2131,6 +2173,73 @@ class BatchParser {
     // 转圈直选组三：多组2位数分别组三全排列（6注/组）
     if (code == 'zq3_direct') {
       return _expandZq3Direct(cleanNumbers, effectiveMult);
+    }
+
+    // 转圈组六/组三自动推断码数：按每组号码唯一数字位数确定玩法
+    // "转圈组六 481" → zq6_3；"转圈组三 48" → zq3_2；多组分别推断
+    if (code == 'zq6_auto' || code == 'zq3_auto') {
+      final isG6 = code == 'zq6_auto';
+      var mult = effectiveMult;
+      var numsStr = cleanNumbers;
+      // 支持"转圈组六 481 5倍"中文倍数尾缀
+      final suffixMatch = RegExp(r'(\d+(?:\.\d+)?)\s*倍$').firstMatch(numsStr);
+      if (suffixMatch != null) {
+        final m = double.tryParse(suffixMatch.group(1)!);
+        if (m != null && m > 0) {
+          mult = m;
+          numsStr = numsStr.substring(0, suffixMatch.start).trim();
+        }
+      }
+      final groups = _splitNumbersMulti(numsStr);
+      final result = <ParsedItem>[];
+      for (final group in groups) {
+        // 组六遇3位含重复数字（如448）自动降级基础组三（448/484/844三注排列）
+        final isDup3 = isG6 && group.length == 3 && group.split('').toSet().length < 3;
+        if (isDup3) {
+          final g3Config = PlayTypes.getByCode('group3');
+          if (g3Config != null) {
+            result.add(ParsedItem(
+              number: group,
+              playType: g3Config.code,
+              playTypeName: g3Config.name,
+              multiplier: mult,
+              color: g3Config.color,
+              baseAmount: g3Config.baseAmount,
+            ));
+          }
+          continue;
+        }
+        final uniqueDigits = group.split('').toSet().toList()..sort();
+        final count = uniqueDigits.length;
+        // 10位唯一数字（0123456789）= 全包语义
+        if (count == 10) {
+          final allConfig = PlayTypes.getByCode(isG6 ? 'zq6_all' : 'zq3_all');
+          if (allConfig != null) {
+            result.addAll(expandZqItem(ParsedItem(
+              number: uniqueDigits.join(),
+              playType: allConfig.code,
+              playTypeName: allConfig.name,
+              multiplier: mult,
+              color: allConfig.color,
+              baseAmount: allConfig.baseAmount,
+            )));
+          }
+          continue;
+        }
+        final zqCode = isG6 ? 'zq6_$count' : 'zq3_$count';
+        final config = PlayTypes.getByCode(zqCode);
+        if (config == null) continue;
+        final baseItem = ParsedItem(
+          number: uniqueDigits.join(),
+          playType: config.code,
+          playTypeName: config.name,
+          multiplier: mult,
+          color: config.color,
+          baseAmount: config.baseAmount,
+        );
+        result.addAll(expandZqItem(baseItem));
+      }
+      return result;
     }
 
     // 复试自动推断：根据输入数字位数确定复式码数
@@ -2314,8 +2423,18 @@ class BatchParser {
 
     // "全包"类玩法（g3_all/g6_all/baozi_all/fs_all/zq6_all/zq3_all）不需要用户输入号码
     // 空numbers时直接生成1条记录，由 PlayTypeExpander 负责展开所有组合
-    if (code.endsWith('_all') && cleanNumbers.isEmpty) {
-      return [_createItem(code, config, effectiveMult)];
+    // 中文倍数尾缀（如"转圈组六全包 1倍"）视为倍数而非号码
+    if (code.endsWith('_all')) {
+      final allSuffix = RegExp(r'^(\d+(?:\.\d+)?)\s*倍$').firstMatch(cleanNumbers);
+      if (allSuffix != null) {
+        final m = double.tryParse(allSuffix.group(1)!);
+        if (m != null && m > 0) {
+          return [_createItem(code, config, m)];
+        }
+      }
+      if (cleanNumbers.isEmpty) {
+        return [_createItem(code, config, effectiveMult)];
+      }
     }
 
     // 拆分多组数字（支持各种分隔符）
