@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+36',
+      'buildTime': '2026-10-23 17:14',
+      'summary': 'feat(multiplier): 筛选区可折叠/展开',
+    },
+{
       'version': '8.0.0+35',
       'buildTime': '2026-10-23 16:33',
       'summary': 'fix(multiplier): 倍数总览大字体/小屏设备布局适配——一加手机列表被挤没问题',
