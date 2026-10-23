@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/play_types.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/condition_filter_store.dart';
@@ -62,6 +63,54 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   final Set<String> _condFuNumbers = {};
   // 条件框体彩名单（3位号码字符串）
   final Set<String> _condTiNumbers = {};
+  // 筛选区折叠状态（折叠时筛选条件照常生效，仅收起UI；持久化）
+  bool _filterCollapsed = false;
+  static const String _keyFilterCollapsed = 'multiplier_filter_collapsed';
+
+  /// 折叠/展开切换（持久化；折叠时筛选条件照常生效）
+  void _toggleFilterCollapsed() {
+    setState(() => _filterCollapsed = !_filterCollapsed);
+    SharedPreferences.getInstance()
+        .then((p) => p.setBool(_keyFilterCollapsed, _filterCollapsed))
+        .catchError((_) => false);
+  }
+
+  /// 筛选卡标题栏：点击整行折叠/展开；折叠时显示生效筛选摘要
+  Widget _buildFilterHeader() {
+    final active = _activeFilterSummary();
+    final summary = active.isEmpty ? '未设置' : active.join(' · ');
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _toggleFilterCollapsed,
+      child: Row(
+        children: [
+          const Text('筛选', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 6),
+          if (active.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withAlpha(26),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text('${active.length}',
+                  style: const TextStyle(fontSize: 10, color: AppColors.primary, fontWeight: FontWeight.w600)),
+            ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '· $summary',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            ),
+          ),
+          Icon(_filterCollapsed ? Icons.expand_more : Icons.expand_less,
+              size: 20, color: AppColors.textSecondary),
+        ],
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -73,9 +122,15 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       await provider.loadBets(); // 强制加载所有彩种
       if (mounted) _loadData();
       final condState = await CondFilterStore.load();
+      bool? collapsed;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        collapsed = prefs.getBool(_keyFilterCollapsed);
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _condFilterEnabled = condState.enabled;
+        if (collapsed != null) _filterCollapsed = collapsed;
         _condFuNumbers
           ..clear()
           ..addAll(condState.fuNumbers);
@@ -1240,6 +1295,10 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // 折叠标题栏（常显：点击折叠/展开；折叠时显示生效筛选摘要）
+                _buildFilterHeader(),
+                if (!_filterCollapsed) ...[
+                  const SizedBox(height: 8),
                 // 彩种筛选切换按钮（Wrap换行：大字体下不溢出裁剪）
                 Wrap(
                   spacing: 8,
@@ -1334,10 +1393,11 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                     Text('共 ${_filteredBets.length} 条', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   ],
                 ),
+                ],
               ],
             ),
           ),
-          // 条件框入口卡片：开关+福/体计数+管理入口
+          // 条件框入口卡片：开关+福/体计数+管理入口（折叠时与筛选摘要行共两行，保持可操作）
           Container(
             margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
