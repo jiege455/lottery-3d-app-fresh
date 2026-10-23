@@ -36,7 +36,20 @@ class _PlayTypeChipsState extends State<PlayTypeChips> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('选择玩法', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+              Row(
+                children: [
+                  const Text('选择玩法', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                  const SizedBox(width: 2),
+                  IconButton(
+                    icon: const Icon(Icons.help_outline, size: 18, color: AppColors.textSecondary),
+                    tooltip: '玩法说明',
+                    onPressed: _showPlayTypeHelp,
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ),
               if (widget.selectedPlayType != 'auto')
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -74,6 +87,59 @@ class _PlayTypeChipsState extends State<PlayTypeChips> {
 
   bool _isQuickPlayType(String code) {
     return _quickPlayTypes.contains(code);
+  }
+
+  /// 玩法说明弹窗：显示当前选中玩法的规则+示例
+  /// （选「自动识别」时显示自动识别说明；内容与下方 RuleHintBox 提示框同源）
+  void _showPlayTypeHelp() {
+    String title;
+    String rule;
+    String example;
+    Color color;
+
+    if (widget.selectedPlayType == 'auto') {
+      title = '自动识别';
+      rule = '自动识别模式：根据输入内容智能匹配玩法';
+      example = '示例：5→独胆  大→大小  5跨→跨度  123→组三  1358→组六4码  13→和数';
+      color = AppColors.primary;
+    } else {
+      final config = PlayTypes.getByCode(widget.selectedPlayType);
+      if (config == null) return;
+      title = config.name;
+      rule = config.ruleText;
+      example = '示例：${config.example}';
+      color = config.color;
+    }
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: color.withAlpha(26),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: color)),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(rule, style: const TextStyle(fontSize: 14, color: AppColors.textPrimary, fontWeight: FontWeight.w500)),
+            const SizedBox(height: 10),
+            Text(example, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
+        ],
+      ),
+    );
   }
 
   Widget _buildQuickSelectBar() {
