@@ -12,6 +12,7 @@ import 'widgets/play_type_chips.dart';
 import 'widgets/rule_hint_box.dart';
 import 'widgets/batch_input.dart';
 import 'widgets/preview_list.dart';
+import '../../widgets/quick_amount_bar.dart';
 import 'widgets/bet_history_list.dart';
 import '../../widgets/toast.dart';
 import '../../core/constants/play_types.dart';
@@ -685,7 +686,7 @@ class _EntryPageState extends State<EntryPage> {
           ),
         ]),
         const SizedBox(height: 10),
-        Wrap(spacing: 6, runSpacing: 6, children: context.watch<SettingsProvider>().quickAmounts.map((m) => ActionChip(label: Text('${m}元'), labelStyle: const TextStyle(fontSize: 12), onPressed: () => _multiplierController.text = m)).toList())
+        QuickAmountBar(amounts: context.watch<SettingsProvider>().quickAmounts, onSelected: (m) => _multiplierController.text = m)
       ]),
     );
   }
