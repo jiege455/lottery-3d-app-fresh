@@ -34,7 +34,6 @@ class _PlayTypeChipsState extends State<PlayTypeChips> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
                 children: [
@@ -50,19 +49,26 @@ class _PlayTypeChipsState extends State<PlayTypeChips> {
                   ),
                 ],
               ),
+              // Spacer 保持右侧标签右对齐（原 spaceBetween 语义），空间不足时先收缩
+              if (widget.selectedPlayType != 'auto') const Spacer(),
+              // 右侧彩标签弹性收缩：大字体/长玩法名下自动省略不溢出
               if (widget.selectedPlayType != 'auto')
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: PlayTypes.getByCode(widget.selectedPlayType)?.color.withAlpha(26) ?? AppColors.primary.withAlpha(26),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    PlayTypes.getByCode(widget.selectedPlayType)?.name ?? '自动识别',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: PlayTypes.getByCode(widget.selectedPlayType)?.color.withAlpha(26) ?? AppColors.primary.withAlpha(26),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      PlayTypes.getByCode(widget.selectedPlayType)?.name ?? '自动识别',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
                       color: PlayTypes.getByCode(widget.selectedPlayType)?.color ?? AppColors.primary,
+                      ),
                     ),
                   ),
                 ),
@@ -268,9 +274,14 @@ class _PlayTypeChipsState extends State<PlayTypeChips> {
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: config.color),
           ),
           const SizedBox(width: 8),
-          Text(
-            config.ruleText,
-            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          // 弹性收缩：大字体/长规则文案下自动省略不溢出
+          Flexible(
+            child: Text(
+              config.ruleText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            ),
           ),
         ],
       ),
