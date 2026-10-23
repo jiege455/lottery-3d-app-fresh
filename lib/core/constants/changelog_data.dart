@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+39',
+      'buildTime': '2026-10-23 20:01',
+      'summary': 'fix(home): 玩法选择卡两处大字体溢出修复（问号复盘发现）',
+    },
+{
       'version': '8.0.0+38',
       'buildTime': '2026-10-23 19:22',
       'summary': 'feat(home): 选择玩法标题栏新增问号帮助入口',
