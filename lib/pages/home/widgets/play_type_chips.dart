@@ -96,7 +96,7 @@ class _PlayTypeChipsState extends State<PlayTypeChips> {
   }
 
   /// 玩法说明弹窗：显示当前选中玩法的规则+示例
-  /// （选「自动识别」时显示自动识别说明；内容与下方 RuleHintBox 提示框同源）
+  /// （选「自动识别」时显示自动识别说明）
   void _showPlayTypeHelp() {
     String title;
     String rule;

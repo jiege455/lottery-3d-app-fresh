@@ -9,7 +9,7 @@ import '../../providers/bet_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/custom_parse_rule_provider.dart';
 import 'widgets/play_type_chips.dart';
-import 'widgets/rule_hint_box.dart';
+
 import 'widgets/batch_input.dart';
 import 'widgets/preview_list.dart';
 import '../../widgets/quick_amount_bar.dart';
@@ -550,7 +550,7 @@ class _EntryPageState extends State<EntryPage> {
                 }
               });
             }),
-            RuleHintBox(playTypeCode: _selectedPlayType),
+
             const SizedBox(height: 4),
             // 福彩3D/排列三切换按钮，放在输入框正上方
             _buildLotterySwitcher(),
