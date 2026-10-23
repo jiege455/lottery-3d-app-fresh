@@ -294,12 +294,13 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     return items;
   }
 
-  /// 空态：显示生效筛选摘要与一键清除（筛选残留可感知可恢复）
+  /// 空态：显示生效筛选摘要与一键清除（筛选残留可感知可恢复；
+  /// 极端字体/窄列表区下内容超限时内部滚动而非溢出）
   Widget _buildEmptyState() {
     final active = _activeFilterSummary();
     final hasData = _allBets.isNotEmpty;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1217,8 +1218,18 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       ),
       body: Column(
         children: [
-          // 筛选区域卡片
-          Container(
+          // 筛选区+条件框可滚动容器：大字体/小屏设备上筛选区内部滚动，
+          // 保证下方号码列表始终有可见可滑空间（正常字体下尺寸与原布局一致）
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.65,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 筛选区域卡片
+                  Container(
             margin: const EdgeInsets.all(12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -1229,13 +1240,13 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 彩种筛选切换按钮
-                Row(
+                // 彩种筛选切换按钮（Wrap换行：大字体下不溢出裁剪）
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     _buildLotteryChip('福彩3D', 1),
-                    const SizedBox(width: 8),
                     _buildLotteryChip('排列三', 2),
-                    const SizedBox(width: 8),
                     _buildLotteryChip('全部', 0),
                   ],
                 ),
@@ -1265,15 +1276,15 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                   onChanged: (_) => _applyFilterAndSort(),
                 ),
                 const SizedBox(height: 10),
-                // 快捷筛选按钮行 + 范围输入
-                Row(
+                // 快捷筛选按钮行 + 范围输入（Wrap换行：大字体下长文字Chip不溢出裁剪）
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     _buildQuickChip('高倍数(>10)', _filterHigh),
-                    const SizedBox(width: 8),
                     _buildQuickChip('低倍数(≤5)', _filterLow),
-                    const SizedBox(width: 8),
                     _buildQuickChip('清除', _clearFilter),
-                    const Spacer(),
                     // 排序切换按钮
                     IconButton(
                       onPressed: () {
@@ -1365,6 +1376,10 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               ],
+            ),
+          ),
+                ],
+              ),
             ),
           ),
           // 主网格列表（一行3列）
