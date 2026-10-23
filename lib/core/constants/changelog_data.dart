@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+40',
+      'buildTime': '2026-10-23 22:49',
+      'summary': 'refactor(home): 移除福体上方常驻玩法规则提示框（玩法说明改由❓弹窗承载）',
+    },
+{
       'version': '8.0.0+39',
       'buildTime': '2026-10-23 20:01',
       'summary': 'fix(home): 玩法选择卡两处大字体溢出修复（问号复盘发现）',
