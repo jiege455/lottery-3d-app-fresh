@@ -550,7 +550,6 @@ class _EntryPageState extends State<EntryPage> {
                 }
               });
             }),
-
             const SizedBox(height: 4),
             // 福彩3D/排列三切换按钮，放在输入框正上方
             _buildLotterySwitcher(),
