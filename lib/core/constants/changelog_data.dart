@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+42',
+      'buildTime': '2026-10-27 21:52',
+      'summary': '移除倍数总览和值筛选功能',
+    },
+{
       'version': '8.0.0+41',
       'buildTime': '2026-10-24 01:13',
       'summary': 'style(home): 移除常驻提示框后清理编辑残留空行',
