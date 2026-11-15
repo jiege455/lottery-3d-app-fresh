@@ -127,6 +127,14 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
     return v.toStringAsFixed(2);
   }
 
+  /// 金额精确到分：整数不显示小数，否则两位
+  String _fmtAmount(double v) {
+    if ((v - v.roundToDouble()).abs() < 0.005) {
+      return v.round().toString();
+    }
+    return v.toStringAsFixed(2);
+  }
+
   String _exportModeLabel(String mode) {
     switch (mode) {
       case 'copy': return '复制';
@@ -171,7 +179,7 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
                 _buildStatItem('总批次', '$totalBatches批'),
                 _buildStatItem('总记录', '${_records.length}条'),
                 _buildStatItem('总倍数', '${_fmtMult(totalMult)}倍'),
-                _buildStatItem('总金额', '${totalAmount.toStringAsFixed(0)}元'),
+                _buildStatItem('总金额', '${_fmtAmount(totalAmount)}元'),
               ],
             ),
           ),
@@ -256,7 +264,7 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
               ])),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${batch.records.length}个号码', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-                Text('提 ${_fmtMult(batchMult)}倍 / ${batchAmount.toStringAsFixed(0)}元', style: TextStyle(fontSize: 11, color: AppColors.danger)),
+                Text('提 ${_fmtMult(batchMult)}倍 / ${_fmtAmount(batchAmount)}元', style: TextStyle(fontSize: 11, color: AppColors.danger)),
               ])),
               IconButton(icon: const Icon(Icons.copy, size: 16), padding: EdgeInsets.zero, constraints: const BoxConstraints(), tooltip: '复制', onPressed: () => _copyBatch(batch)),
               const SizedBox(width: 4),
@@ -279,7 +287,7 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
                   const SizedBox(width: 8),
                   Text('${_fmtMult(r.exportMultiplier)}倍', style: const TextStyle(fontSize: 12, color: AppColors.danger, fontWeight: FontWeight.w500)),
                   const SizedBox(width: 8),
-                  Text('${r.amount.toStringAsFixed(0)}元', style: TextStyle(fontSize: 11, color: AppColors.success)),
+                  Text('${_fmtAmount(r.amount)}元', style: TextStyle(fontSize: 11, color: AppColors.success)),
                 ]),
               )),
               const SizedBox(height: 4),
@@ -327,11 +335,11 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
         final end = (i + 5).clamp(0, numbers.length);
         lines.add(numbers.sublist(i, end).join(' '));
       }
-      lines.add('$prefix${multStr}倍×$count注  金额 ${groupAmounts[key]!.toStringAsFixed(0)}');
+      lines.add('$prefix${multStr}倍×$count注  金额 ${_fmtAmount(groupAmounts[key]!)}');
       lines.add('');
     }
 
-    lines.add('总合计：金额 ${totalAmount.toStringAsFixed(0)} 元  共${totalCount}注');
+    lines.add('总合计：金额 ${_fmtAmount(totalAmount)} 元  共${totalCount}注');
     Clipboard.setData(ClipboardData(text: lines.join('\n')));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('已复制 ${batch.records.length} 个号码'), duration: const Duration(seconds: 1)),

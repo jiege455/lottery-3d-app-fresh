@@ -9,11 +9,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/play_types.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/condition_filter_store.dart';
+import '../../core/utils/multiplier_export_math.dart';
 
 import '../../models/bet_record.dart';
 import '../../providers/bet_provider.dart';
 import '../../widgets/toast.dart';
 import '../../models/export_history.dart';
+import '../../services/app_log_service.dart';
 import '../../services/db_service.dart';
 import 'export_history_page.dart';
 
@@ -47,6 +49,8 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   bool _isExporting = false;
   // 合并映射：merged记录ID → 原始记录ID列表（同号码+同玩法合并）
   final Map<int, List<int>> _mergedIdMap = {};
+  // 合并映射：merged记录ID → 各原始记录金额之和（倍数 × 每注金额）
+  final Map<int, double> _mergedAmountById = {};
   // 用户统一设置的留下倍数（默认0=全部提取）
   double _batchKeepMultiplier = 0;
   // 当前彩种筛选：0=全部, 1=福彩3D, 2=排列三
@@ -256,6 +260,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
 
     // 合并同号码+同玩法+同彩种的记录
     _mergedIdMap.clear();
+    _mergedAmountById.clear();
     final mergedList = <BetRecord>[];
     final seen = <String, int>{}; // key → mergedList index
     for (final bet in list) {
@@ -272,10 +277,13 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
           exportedMultiplier: existing.exportedMultiplier + bet.exportedMultiplier,
         );
         _mergedIdMap[existing.id!]!.add(bet.id!);
+        _mergedAmountById[existing.id!] =
+            (_mergedAmountById[existing.id!] ?? 0) + bet.multiplier * bet.baseAmount;
       } else {
         seen[key] = mergedList.length;
         mergedList.add(bet);
         _mergedIdMap[bet.id!] = [bet.id!];
+        _mergedAmountById[bet.id!] = bet.multiplier * bet.baseAmount;
       }
     }
     list = mergedList;
@@ -375,9 +383,22 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   bool _isFullyExported(BetRecord bet) => bet.remainingMultiplier <= 0.001;
 
   /// 计算本次提取倍数 = (剩余 - 设置留下) floor 到 0.5 档（最小为0）
-  double _calcExportMultiplier(BetRecord bet) {
-  final raw = (bet.remainingMultiplier - _batchKeepMultiplier).clamp(0.0, bet.remainingMultiplier);
-  return (raw * 2.0).floorToDouble() / 2.0;
+  /// 算法在 multiplier_export_math.dart，测试直接调用同一实现
+  double _calcExportMultiplier(BetRecord bet) =>
+      floorToHalfStep(bet.remainingMultiplier, _batchKeepMultiplier);
+
+  /// 合并卡按合计剩余算整档，再从大到小把这一档拆到各原始记录
+  /// 每条扣减不超过自身剩余；合计恰为整档，剩余零头 <0.5
+  Map<int, double> _allocMergedExport(List<BetRecord> origBets) {
+    final remainingById = <int, double>{};
+    for (final bet in origBets) {
+      final id = bet.id;
+      if (id != null) remainingById[id] = bet.remainingMultiplier;
+    }
+    return allocateMergedExport(
+      remainingById: remainingById,
+      keep: _batchKeepMultiplier,
+    );
   }
 
   /// 格式化倍数显示：整数显示整数，1位小数显示1位，2位小数显示2位
@@ -386,6 +407,24 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     final s1 = value.toStringAsFixed(1);
     if (double.parse(s1) == value) return s1;
     return value.toStringAsFixed(2);
+  }
+
+  /// 格式化金额：整数不显示小数，否则精确到分
+  String _fmtAmount(double value) {
+    if ((value - value.roundToDouble()).abs() < 0.005) {
+      return value.round().toString();
+    }
+    return value.toStringAsFixed(2);
+  }
+
+  /// 合并卡的加权每注金额：各原始记录金额之和 / 合并总倍数
+  /// 单条或数据异常时退回该记录自身的 baseAmount
+  double _mergedUnitPrice(BetRecord bet) {
+    final totalAmount = _mergedAmountById[bet.id];
+    if (totalAmount == null || bet.multiplier <= 0 || !totalAmount.isFinite) {
+      return bet.baseAmount;
+    }
+    return totalAmount / bet.multiplier;
   }
 
   /// 玩法名称转简称
@@ -413,20 +452,33 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       final mult = exportMultipliers[bet.id] ?? 0;
       if (mult <= 0.001) continue;
       final key = '${bet.number}_${bet.playType}_${bet.lotteryType}';
+      final cents = (mult * 100).round();
+      final amountCents = (mult * bet.baseAmount * 100).round();
       final existing = mergeMap[key];
       if (existing != null) {
-        existing['mergedMult'] = (existing['mergedMult'] as double) + mult;
+        existing['mergedCents'] = (existing['mergedCents'] as int) + cents;
+        existing['mergedAmountCents'] = (existing['mergedAmountCents'] as int) + amountCents;
       } else {
         mergeMap[key] = {
           'number': bet.number,
           'playTypeName': bet.playTypeName,
           'lotteryType': bet.lotteryType,
           'baseAmount': bet.baseAmount,
-          'mergedMult': mult,
+          'mergedCents': cents,
+          'mergedAmountCents': amountCents,
         };
       }
     }
-    return mergeMap.values.toList();
+    return mergeMap.values
+        .map((entry) => {
+              'number': entry['number'],
+              'playTypeName': entry['playTypeName'],
+              'lotteryType': entry['lotteryType'],
+              'baseAmount': entry['baseAmount'],
+              'mergedMult': (entry['mergedCents'] as int) / 100.0,
+              'mergedAmount': (entry['mergedAmountCents'] as int) / 100.0,
+            })
+        .toList();
   }
 
   /// 构建导出文本内容（按彩种+倍数分组，号码行加福/体前缀）
@@ -444,13 +496,13 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       final mult = entry['mergedMult'] as double;
       final lotteryType = entry['lotteryType'] as int;
       final number = entry['number'] as String;
-      final baseAmount = entry['baseAmount'] as double;
+      final mergedAmount = entry['mergedAmount'] as double;
       final playTypeName = entry['playTypeName'] as String;
       final key = '${lotteryType}_$mult';
       groups.putIfAbsent(key, () => []).add(number);
-      groupAmounts[key] = (groupAmounts[key] ?? 0) + mult * baseAmount;
+      groupAmounts[key] = (groupAmounts[key] ?? 0) + mergedAmount;
       groupPlayAbbrs.putIfAbsent(key, () => <String>{}).add(_playTypeAbbr(playTypeName));
-      totalAmount += mult * baseAmount;
+      totalAmount += mergedAmount;
     }
 
     // 排序：福彩优先，倍数从高到低
@@ -478,11 +530,11 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         final end = (i + 5).clamp(0, numbers.length);
         lines.add(numbers.sublist(i, end).join(' '));
       }
-      lines.add('$prefix$multStr倍$playAbbrs  共 ${groupAmounts[key]!.toStringAsFixed(0)}米');
+      lines.add('$prefix$multStr倍$playAbbrs  共 ${_fmtAmount(groupAmounts[key]!)}米');
       lines.add('');
     }
 
-    lines.add('总合计： ${totalAmount.toStringAsFixed(0)} 米');
+    lines.add('总合计： ${_fmtAmount(totalAmount)} 米');
 
     return lines.join('\n');
   }
@@ -500,8 +552,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     for (final entry in mergedEntries) {
       final mult = entry['mergedMult'] as double;
       if (mult > 0.001) {
-        final baseAmount = entry['baseAmount'] as double;
-        final amount = mult * baseAmount;
+        final amount = entry['mergedAmount'] as double;
         lines.add('${entry['number']},${entry['playTypeName']},${_fmtMult(mult)},${amount.toStringAsFixed(2)}');
         totalMult += mult;
         totalAmount += amount;
@@ -848,10 +899,12 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   void _showExportOptions() {
     if (_condFilterEnabled) {
       if (_condExportCount() == 0) {
+        AppLogService.instance.warning('导出', '条件框开启但无可导出记录');
         ToastUtil.warning(context, '无可导出记录：条件框未筛中直选且未勾选其他玩法');
         return;
       }
     } else if (_selectedIds.isEmpty) {
+      AppLogService.instance.warning('导出', '未勾选任何记录');
       ToastUtil.warning(context, '请至少勾选一条记录');
       return;
     }
@@ -893,40 +946,32 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         final exportMult = _calcExportMultiplier(bet);
         exportMultipliers[bet.id!] = exportMult;
       } else {
-        // 合并记录：总剩余 - 留 = 总提取，按 0.5 步长分配
-        final totalRemaining = bet.remainingMultiplier;
-        final totalExport = ((totalRemaining - _batchKeepMultiplier).clamp(0.0, totalRemaining) as double);
-        if (totalExport <= 0.001) continue;
-
+        // 合并记录：按卡片合计剩余算整档，再从大到小拆到各原始记录（每条不超提）
         final origBets = <BetRecord>[];
-        var stepSum = 0.0;
         for (final origId in originalIds) {
           final origBet = _allBets.firstWhere((b) => b.id == origId, orElse: () => bet);
-          final ideal = totalExport * origBet.remainingMultiplier / totalRemaining;
-          // floor 到最近 0.5 档：0 / 0.5 / 1.0 / 1.5 ...
-          final step = ((ideal * 2.0).floorToDouble() / 2.0).clamp(0.0, origBet.remainingMultiplier);
-          exportMultipliers[origId] = step;
           origBets.add(origBet);
-          stepSum += step;
         }
-
-        // 余数按 0.5 档补到还有容量的记录（不亏不赚）
-        var leftover = totalExport - stepSum;
-        if (leftover >= 0.49) {
-          // 有剩余容量的记录按剩余从大到小排
-          origBets.sort((a, b) => (b.remainingMultiplier - (exportMultipliers[b.id] ?? 0))
-              .compareTo(a.remainingMultiplier - (exportMultipliers[a.id] ?? 0)));
-          for (final origBet in origBets) {
-            if (leftover < 0.49) break;
-            final current = exportMultipliers[origBet.id]!;
-            if (current + 0.5 <= origBet.remainingMultiplier + 0.001) {
-              exportMultipliers[origBet.id!] = current + 0.5;
-              leftover -= 0.5;
-            }
-          }
+        final allocated = _allocMergedExport(origBets);
+        if (allocated.isEmpty) {
+          AppLogService.instance.info(
+            '导出',
+            '合并卡 ${bet.number}/${bet.playTypeName}/${bet.lotteryType} 合计${_fmtMult(bet.remainingMultiplier)}倍 留${_fmtMult(_batchKeepMultiplier)}倍，不足0.5档，跳过',
+          );
+          continue;
         }
-
+        final allocatedText = allocated.entries.map((e) {
+          final orig = origBets.firstWhere((b) => b.id == e.key, orElse: () => bet);
+          return 'id${e.key} 剩余${_fmtMult(orig.remainingMultiplier)} 提${_fmtMult(e.value)}';
+        }).join('；');
+        AppLogService.instance.info(
+          '导出',
+          '合并卡 ${bet.number}/${bet.playTypeName}/${bet.lotteryType} 合计${_fmtMult(bet.remainingMultiplier)}倍 留${_fmtMult(_batchKeepMultiplier)}倍 实提${_fmtMult(allocated.values.fold<double>(0, (s, v) => s + v))}倍',
+          detail: allocatedText,
+        );
         for (final origBet in origBets) {
+          if (origBet.id == null) continue;
+          exportMultipliers[origBet.id!] = allocated[origBet.id!] ?? 0.0;
           exportBets.add(origBet);
         }
       }
@@ -935,9 +980,19 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     // 检查是否有实际可提取的记录（提取倍数>0）
     final hasExportable = exportMultipliers.values.any((v) => v > 0.001);
     if (!hasExportable) {
+      AppLogService.instance.warning(
+        '导出',
+        '勾选记录剩余不足，无法提取 留${_fmtMult(_batchKeepMultiplier)}倍',
+      );
       ToastUtil.warning(context, '勾选的记录剩余不足，无法提取（请调小留下倍数）');
       return;
     }
+    final totalExportMult = exportMultipliers.values.fold<double>(0, (s, v) => s + v);
+    final totalAmount = exportBets.fold<double>(0, (s, b) => s + (exportMultipliers[b.id] ?? 0) * b.baseAmount);
+    AppLogService.instance.info(
+      '导出',
+      '可导出 ${exportMultipliers.length} 条原始记录 合计${_fmtMult(totalExportMult)}倍 ${totalAmount.toStringAsFixed(2)}米',
+    );
 
     // 弹出底部选项菜单
     showModalBottomSheet(
@@ -991,6 +1046,12 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   Future<void> _doExport(List<BetRecord> exportBets, Map<int, double> exportMultipliers, ExportMode mode) async {
     if (_isExporting) return;
     setState(() => _isExporting = true);
+    final exportMultSum = exportMultipliers.values.fold<double>(0, (s, v) => s + v);
+    final exportAmountSum = exportBets.fold<double>(0, (s, b) => s + (exportMultipliers[b.id] ?? 0) * b.baseAmount);
+    AppLogService.instance.info(
+      '导出',
+      '开始导出 mode=${mode.name} ${exportMultipliers.length}条 合计${_fmtMult(exportMultSum)}倍 ${exportAmountSum.toStringAsFixed(2)}米 留${_fmtMult(_batchKeepMultiplier)}倍',
+    );
 
     try {
       late final String content;
@@ -1021,6 +1082,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
           ToastUtil.success(context, '已复制到剪贴板');
           _clearExportState();
         }
+        AppLogService.instance.info('导出', '复制完成 合计${_fmtMult(exportMultSum)}倍 ${exportAmountSum.toStringAsFixed(2)}米');
         setState(() => _isExporting = false);
         return;
       }
@@ -1044,7 +1106,9 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         ToastUtil.success(context, '已保存至 exports/$fileName');
         _clearExportState();
       }
-    } catch (e) {
+      AppLogService.instance.info('导出', '文件导出完成 mode=${mode.name} 文件=$fileName');
+    } catch (e, stack) {
+      AppLogService.instance.error('导出', '导出失败 mode=${mode.name}', error: e, stackTrace: stack);
       if (mounted) ToastUtil.error(context, '导出失败: $e');
     } finally {
       if (mounted) setState(() => _isExporting = false);
@@ -1116,7 +1180,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       return;
     }
     final value = double.tryParse(valueText);
-    if (value == null || value < 0) {
+    if (value == null || !value.isFinite || value < 0 || value > 10000) {
       ToastUtil.warning(context, '请输入有效的倍数（≥0）');
       return;
     }
@@ -1151,25 +1215,40 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
   /// 保存提取历史记录到数据库
 
   Future<void> _saveExportHistory(List<BetRecord> exportBets, Map<int, double> exportMultipliers, String mode) async {
-    final records = <ExportHistory>[];
+    // 同一次提取、同号码+同玩法+同彩种的行合并成一条整档记录，避免历史里出现 0.45/0.2 这类小数行
+    // 统一 createTime，确保同一批在历史页按秒分组时不会被拆成两张卡
+    final now = DateTime.now();
+    final merged = <String, ExportHistory>{};
     for (final bet in exportBets) {
       if (bet.id == null) continue;
       final exportMult = exportMultipliers[bet.id] ?? 0;
       if (exportMult <= 0.001) continue;
-      records.add(ExportHistory(
-        number: bet.number,
-        playType: bet.playType,
-        playTypeName: bet.playTypeName,
-        lotteryType: bet.lotteryType,
-        exportMultiplier: exportMult,
-        amount: exportMult * bet.baseAmount,
-        baseAmount: bet.baseAmount,
-        batchId: bet.batchId,
-        exportMode: mode,
-      ));
+      final key = '${bet.number}_${bet.playType}_${bet.lotteryType}';
+      final amount = exportMult * bet.baseAmount;
+      final existing = merged[key];
+      if (existing != null) {
+        merged[key] = existing.copyWith(
+          exportMultiplier: ((existing.exportMultiplier + exportMult) * 100).round() / 100.0,
+          amount: ((existing.amount + amount) * 100).round() / 100.0,
+        );
+      } else {
+        merged[key] = ExportHistory(
+          number: bet.number,
+          playType: bet.playType,
+          playTypeName: bet.playTypeName,
+          lotteryType: bet.lotteryType,
+          exportMultiplier: exportMult,
+          amount: amount,
+          baseAmount: bet.baseAmount,
+          batchId: bet.batchId,
+          exportMode: mode,
+          createTime: now,
+        );
+      }
     }
-    if (records.isNotEmpty) {
-      await DatabaseHelper.instance.insertExportHistoryBatch(records);
+    if (merged.isNotEmpty) {
+      await DatabaseHelper.instance.insertExportHistoryBatch(merged.values.toList());
+      AppLogService.instance.info('导出历史', '写入 ${merged.length} 条合并记录 mode=$mode');
     }
   }
   /// 清空导出相关状态（勾选、留下倍数设置重置为0）
@@ -1578,7 +1657,7 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
                               // 金额显示（提取倍数 × 每注金额）
                               if (exportMult > 0.001)
                                 Text(
-                                  '金${(exportMult * bet.baseAmount).toStringAsFixed(0)}元',
+                                  '金${_fmtAmount(exportMult * _mergedUnitPrice(bet))}元',
                                   style: const TextStyle(fontSize: 8, color: AppColors.success, fontWeight: FontWeight.w500, height: 1.0),
                                 ),
                             ],

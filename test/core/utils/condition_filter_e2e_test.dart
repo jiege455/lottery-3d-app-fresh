@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lottery_3d_app/core/utils/condition_filter_store.dart';
+import 'package:lottery_3d_app/core/utils/multiplier_export_math.dart';
 import 'package:lottery_3d_app/models/bet_record.dart';
 
-double calcExport(BetRecord bet, double keep) {
-  final raw = (bet.remainingMultiplier - keep).clamp(0.0, bet.remainingMultiplier);
-  return (raw * 2.0).floorToDouble() / 2.0;
-}
+/// 直接调用生产实现，避免新旧口径漂移
+double calcExport(BetRecord bet, double keep) =>
+    floorToHalfStep(bet.remainingMultiplier, keep);
 
 BetRecord _bet({
   required int id,
@@ -113,29 +113,12 @@ void main() {
 
       final totalExport = calcExport(rep, 2.0);
       expect(totalExport, 3.0);
-      final steps = <int, double>{};
-      for (final b in pool) {
-        final ideal = totalExport * b.remainingMultiplier / 5.0;
-        final step = ((ideal * 2.0).floorToDouble() / 2.0).clamp(0.0, b.remainingMultiplier);
-        steps[b.id!] = step;
-      }
-      var stepSum = steps.values.fold<double>(0, (a, v) => a + v);
-      var leftover = totalExport - stepSum;
-      if (leftover >= 0.49) {
-        final sorted = pool.toList()
-          ..sort((a, b) => (b.remainingMultiplier - (steps[b.id] ?? 0))
-              .compareTo(a.remainingMultiplier - (steps[a.id] ?? 0)));
-        for (final b in sorted) {
-          if (leftover < 0.49) break;
-          final current = steps[b.id]!;
-          if (current + 0.5 <= b.remainingMultiplier + 0.001) {
-            steps[b.id!] = current + 0.5;
-            leftover -= 0.5;
-          }
-        }
-      }
+      final steps = allocateMergedExport(
+        remainingById: {for (final b in pool) b.id!: b.remainingMultiplier},
+        keep: 2.0,
+      );
       final sum = steps.values.fold<double>(0, (a, v) => a + v);
-      expect(sum, 3.0, reason: '两条原始记录扣库合计=3（含余数补足，不亏不赚）');
+      expect(sum, 3.0, reason: '按卡整档从大到小装满，两条原始记录扣库合计=3');
       final remainingSum = pool.fold<double>(0, (acc, b) => acc + b.multiplier) - sum;
       expect(remainingSum, 2.0, reason: '扣库后两条剩余之和=2');
     });

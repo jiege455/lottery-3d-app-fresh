@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'ai_recognize_models.dart';
+import '../app_log_service.dart';
 
 class AiRecognizeLogger {
   static final List<Map<String, dynamic>> _buffer = [];
@@ -53,6 +54,19 @@ class AiRecognizeLogger {
           ? ' fallback=$fallbackInfo'
           : '';
       debugPrint('[AI识别] $successMark trigger=${trigger.name} duration=$durationStr count=$countStr$providerStr$preStr$fallbackStr$errStr');
+      if (success) {
+        AppLogService.instance.info(
+          'AI识别',
+          '$successMark trigger=${trigger.name} count=$countStr$providerStr$fallbackStr',
+          detail: 'input: ${entry['input']}\npre: ${preprocessInfo ?? '-'}',
+        );
+      } else {
+        AppLogService.instance.warning(
+          'AI识别',
+          '$successMark trigger=${trigger.name} count=$countStr$providerStr$fallbackStr$errStr',
+          detail: 'input: ${entry['input']}\nduration: $durationStr',
+        );
+      }
     } catch (_) {}
   }
 

@@ -83,3 +83,6 @@ android/generate_keystore.py
 android/set_secrets.py
 android/step1_prepare.py
 android/step2_encrypt.py
+# Coverage and IDE artifacts
+coverage/
+.arts/

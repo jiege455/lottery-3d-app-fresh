@@ -17,6 +17,7 @@ import 'widgets/play_type_amount_settings.dart';
 import 'widgets/quick_amount_settings.dart';
 import '../custom_rule/custom_rule_manage_page.dart';
 import 'widgets/ai_settings_page.dart';
+import 'widgets/app_log_page.dart';
 import 'widgets/version_info_widget.dart';
 
 class ManagePage extends StatefulWidget {
@@ -51,6 +52,7 @@ class _ManagePageState extends State<ManagePage> {
       child: Column(children: [
         _buildCard(Icons.rule_folder, '自定义识别规则', '添加正则规则识别特殊格式', AppColors.primary, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomRuleManagePage()))),
         _buildCard(Icons.smart_toy, 'AI识别设置', 'DeepSeek AI智能识别非标准输入', const Color(0xFF6366F1), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiSettingsPage()))),
+        _buildCard(Icons.receipt_long, '运行日志', '查看导出、AI识别与异常记录', const Color(0xFF0EA5E9), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AppLogPage()))),
         _buildCard(Icons.speed, '快捷金额设置', '录入页面每注金额的快捷按钮', AppColors.primary, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const QuickAmountSettingsPage()))),
         _buildCard(Icons.attach_money, '玩法金额设置', '自定义各玩法的投注金额', AppColors.success, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PlayTypeAmountSettingsPage()))),
         _buildAutoConvertCard(context),
