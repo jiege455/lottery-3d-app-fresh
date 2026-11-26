@@ -610,10 +610,24 @@ class _BetHistoryListState extends State<BetHistoryList> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    // 「已转直选」标记：批次号带 conv- 前缀说明由组选批次转换而来
+                    if (batchId.startsWith('conv-'))
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.success.withAlpha(26),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '已转直选',
+                          style: TextStyle(fontSize: 10, color: AppColors.success, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    Text(DateFormat('MM-dd HH:mm').format(batchTime), style: TextStyle(fontSize: 10, color: AppColors.textLight)),
                   ],
                 ),
               ),
-              Text(DateFormat('MM-dd HH:mm').format(batchTime), style: TextStyle(fontSize: 10, color: AppColors.textLight)),
             ],
           ),
           const SizedBox(height: 6),
@@ -797,6 +811,7 @@ class _BetHistoryListState extends State<BetHistoryList> {
   }
 
   /// 整批次转直选：批次内组选类记录删旧插新，直选记录保持不变
+  /// 转换后批次号加 conv- 前缀，列表据此显示「已转直选」标记
   /// [batchId] 批次ID [bets] 批次内所有投注记录
   void _confirmConvertBatchToSingle(String batchId, List<BetRecord> bets) {
     final convertBets = bets.where(_canConvertBet).toList();
@@ -817,9 +832,11 @@ class _BetHistoryListState extends State<BetHistoryList> {
       singleOddsPerYuan: 925.0,
     );
     final singleBaseAmount = settings.getPlayTypeAmount('single');
+    final newBatchId = 'conv-$batchId';
 
-    // 内存预演转换：逐条转换以保留各源记录的创建时间
+    // 内存预演转换：逐条转换以保留各源记录的创建时间，并收集逐条明细供确认弹窗展示
     final newBets = <BetRecord>[];
+    final detailRows = <Widget>[];
     for (final bet in convertBets) {
       final converted = PlayTypeExpander.convertItems([
         ParsedItem(
@@ -837,6 +854,25 @@ class _BetHistoryListState extends State<BetHistoryList> {
         ToastUtil.warning(context, '${bet.number}(${bet.playTypeName})无法展开为直选，已取消转换');
         return;
       }
+      final srcAmount = bet.multiplier * bet.baseAmount;
+      final convertedAmount = converted.fold<double>(0, (sum, it) => sum + it.multiplier * it.baseAmount);
+      detailRows.add(Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${bet.playTypeName} ${bet.number}  ${srcAmount.toStringAsFixed(2)}元',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '  → ${converted.length}条直选  合计${convertedAmount.toStringAsFixed(2)}元',
+              style: const TextStyle(fontSize: 12, color: AppColors.success),
+            ),
+          ],
+        ),
+      ));
       for (final it in converted) {
         newBets.add(BetRecord(
           number: it.number,
@@ -845,23 +881,58 @@ class _BetHistoryListState extends State<BetHistoryList> {
           lotteryType: it.lotteryType,
           multiplier: it.multiplier,
           baseAmount: it.baseAmount,
-          batchId: batchId,
+          batchId: newBatchId,
           createTime: bet.createTime,
         ));
       }
     }
 
-    final playTypeNames = convertBets.map((b) => b.playTypeName).toSet().join('、');
-    final newAmount = newBets.fold<double>(0, (sum, b) => sum + b.multiplier * b.baseAmount);
+    final unchangedCount = bets.length - convertBets.length;
+    final unchangedAmount = bets
+        .where((b) => !_canConvertBet(b))
+        .fold<double>(0, (sum, b) => sum + b.multiplier * b.baseAmount);
+    final oldAmount = bets.fold<double>(0, (sum, b) => sum + b.multiplier * b.baseAmount);
+    final newAmount = newBets.fold<double>(0, (sum, b) => sum + b.multiplier * b.baseAmount) + unchangedAmount;
+    final detailHeight = (detailRows.length * 46.0 + 8).clamp(0.0, 200.0).toDouble();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('确认转直选'),
-        content: Text(
-          '将把本批次 ${convertBets.length} 条记录（$playTypeNames）'
-          '转换为 ${newBets.length} 条直选记录，原记录删除；'
-          '批次内直选记录保持不变。\n'
-          '转换后新记录合计 ${newAmount.toStringAsFixed(2)} 元（按中奖金额守恒换算）。',
+        title: Text('确认转直选（${convertBets.length}条 → ${newBets.length}条）'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: detailHeight,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: detailRows,
+                  ),
+                ),
+              ),
+              const Divider(height: 16),
+              if (unchangedCount > 0)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    '直选记录 $unchangedCount 条保持不动（${unchangedAmount.toStringAsFixed(2)}元）',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                ),
+              Text(
+                '合计：${oldAmount.toStringAsFixed(2)}元 → ${newAmount.toStringAsFixed(2)}元',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.danger),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '金额按中奖金额守恒换算，中了赔的钱不变，所以合计变小',
+                style: TextStyle(fontSize: 11, color: AppColors.textLight),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
