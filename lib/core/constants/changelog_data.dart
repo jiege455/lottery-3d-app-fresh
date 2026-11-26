@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+44',
+      'buildTime': '2026-11-27 02:09',
+      'summary': 'feat(bet-history): 批次卡新增整批转直选功能',
+    },
+{
       'version': '8.0.0+43',
       'buildTime': '2026-11-16 01:33',
       'summary': 'fix(multiplier): 合并卡按合计整档拆账并新增运行日志',
