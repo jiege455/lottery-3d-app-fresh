@@ -3,6 +3,9 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/constants/play_types.dart';
+import '../../../core/utils/batch_parser.dart';
+import '../../../core/utils/play_type_expander.dart';
+import '../../../services/check_service.dart';
 import '../../../models/bet_record.dart';
 import '../../../providers/bet_provider.dart';
 import '../../../providers/settings_provider.dart';
@@ -735,27 +738,35 @@ class _BetHistoryListState extends State<BetHistoryList> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  TextButton(
-                    onPressed: () => _confirmDeleteBatch(batchId, bets),
-                    child: Text('删除批次', style: TextStyle(fontSize: 11, color: AppColors.danger)),
-                  ),
-                  TextButton(
-                    onPressed: () => _showBatchEditDialog(batchId, bets),
-                    child: Text('编辑', style: TextStyle(fontSize: 11, color: AppColors.primary)),
-                  ),
-                  // "改福/改体"按钮：根据当前批次彩票类型显示不同文字
-                  TextButton(
-                    // 点击时确认更改整个批次的彩票类型
-                    onPressed: () => _confirmChangeBatchLotteryType(bets),
-                    // 福彩3D显示"改体"，排列三显示"改福"
-                    child: Text(
-                      firstBet.lotteryType == 1 ? '改体' : '改福',
-                      style: TextStyle(fontSize: 11, color: AppColors.warning), // 使用警告色区分
+              Flexible(
+                child: Wrap(
+                  children: [
+                    TextButton(
+                      onPressed: () => _confirmDeleteBatch(batchId, bets),
+                      child: Text('删除批次', style: TextStyle(fontSize: 11, color: AppColors.danger)),
                     ),
-                  ),
-                ],
+                    TextButton(
+                      onPressed: () => _showBatchEditDialog(batchId, bets),
+                      child: Text('编辑', style: TextStyle(fontSize: 11, color: AppColors.primary)),
+                    ),
+                    // "改福/改体"按钮：根据当前批次彩票类型显示不同文字
+                    TextButton(
+                      // 点击时确认更改整个批次的彩票类型
+                      onPressed: () => _confirmChangeBatchLotteryType(bets),
+                      // 福彩3D显示"改体"，排列三显示"改福"
+                      child: Text(
+                        firstBet.lotteryType == 1 ? '改体' : '改福',
+                        style: TextStyle(fontSize: 11, color: AppColors.warning), // 使用警告色区分
+                      ),
+                    ),
+                    // "转直选"按钮：批次内存在可转的组选类记录时显示
+                    if (bets.any(_canConvertBet))
+                      TextButton(
+                        onPressed: () => _confirmConvertBatchToSingle(batchId, bets),
+                        child: Text('转直选', style: TextStyle(fontSize: 11, color: AppColors.success)),
+                      ),
+                  ],
+                ),
               ),
               Row(
                 children: [
@@ -765,6 +776,109 @@ class _BetHistoryListState extends State<BetHistoryList> {
                 ],
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 判断记录是否可转为直选（非直选且转换器支持）
+  bool _canConvertBet(BetRecord bet) {
+    return bet.playType != 'single' && PlayTypeExpander.shouldConvert(bet.playType);
+  }
+
+  /// 构建赔率换算所需的本金表（与录入页口径一致）
+  Map<String, double> _getBaseAmountMapForConvert() {
+    final map = <String, double>{};
+    for (final pt in PlayTypes.all) {
+      map[pt.code] = pt.baseAmount;
+    }
+    return map;
+  }
+
+  /// 整批次转直选：批次内组选类记录删旧插新，直选记录保持不变
+  /// [batchId] 批次ID [bets] 批次内所有投注记录
+  void _confirmConvertBatchToSingle(String batchId, List<BetRecord> bets) {
+    final convertBets = bets.where(_canConvertBet).toList();
+    if (convertBets.isEmpty) return;
+
+    // 整批拦截：已校验或已兑付的记录不允许转，防止状态错乱
+    final hasBlocked = convertBets.any((b) => b.checkedIssue.isNotEmpty || b.paidStatus);
+    if (hasBlocked) {
+      ToastUtil.warning(context, '批次内有已校验/已兑付记录，不能转直选');
+      return;
+    }
+
+    // 同步赔率与本金表（与录入页自动转直选完全同一套换算口径）
+    final settings = Provider.of<SettingsProvider>(context, listen: false);
+    BatchParser.setOddsMap(
+      oddsMap: CheckService.oddsMap,
+      baseAmountMap: _getBaseAmountMapForConvert(),
+      singleOddsPerYuan: 925.0,
+    );
+    final singleBaseAmount = settings.getPlayTypeAmount('single');
+
+    // 内存预演转换：逐条转换以保留各源记录的创建时间
+    final newBets = <BetRecord>[];
+    for (final bet in convertBets) {
+      final converted = PlayTypeExpander.convertItems([
+        ParsedItem(
+          number: bet.number,
+          playType: bet.playType,
+          playTypeName: bet.playTypeName,
+          multiplier: bet.multiplier,
+          color: PlayTypes.getByCode(bet.playType)?.color ?? AppColors.primary,
+          baseAmount: bet.baseAmount,
+          lotteryType: bet.lotteryType,
+        ),
+      ], singleBaseAmount: singleBaseAmount);
+      // 若存在无法展开为直选的记录（如4码以上双飞组六），整批取消
+      if (converted.any((it) => it.playType != 'single')) {
+        ToastUtil.warning(context, '${bet.number}(${bet.playTypeName})无法展开为直选，已取消转换');
+        return;
+      }
+      for (final it in converted) {
+        newBets.add(BetRecord(
+          number: it.number,
+          playType: 'single',
+          playTypeName: '直选',
+          lotteryType: it.lotteryType,
+          multiplier: it.multiplier,
+          baseAmount: it.baseAmount,
+          batchId: batchId,
+          createTime: bet.createTime,
+        ));
+      }
+    }
+
+    final playTypeNames = convertBets.map((b) => b.playTypeName).toSet().join('、');
+    final newAmount = newBets.fold<double>(0, (sum, b) => sum + b.multiplier * b.baseAmount);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('确认转直选'),
+        content: Text(
+          '将把本批次 ${convertBets.length} 条记录（$playTypeNames）'
+          '转换为 ${newBets.length} 条直选记录，原记录删除；'
+          '批次内直选记录保持不变。\n'
+          '转换后新记录合计 ${newAmount.toStringAsFixed(2)} 元（按中奖金额守恒换算）。',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final ids = convertBets.where((b) => b.id != null).map((b) => b.id!).toList();
+              if (ids.isNotEmpty) {
+                await Provider.of<BetProvider>(context, listen: false).deleteBetsByIds(ids);
+              }
+              if (newBets.isNotEmpty) {
+                await Provider.of<BetProvider>(context, listen: false).addBetsBatch(newBets);
+              }
+              if (!mounted) return;
+              ToastUtil.success(context, '已转换${convertBets.length}条 → ${newBets.length}条直选');
+            },
+            child: const Text('确认转换'),
           ),
         ],
       ),
