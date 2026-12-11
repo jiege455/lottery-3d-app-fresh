@@ -19,14 +19,21 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
   int _lotteryTypeFilter = 0;
   DateTime? _startDate;
   DateTime? _endDate;
-  static const int _pageSize = 50;
-  int _currentLimit = 50;
-  bool _hasMore = true;
+  static const int _maxLoadLimit = 10000; // 一次拉全量，保证号码搜索结果完整
+  final TextEditingController _searchController = TextEditingController();
+  String _searchKeyword = '';
   final Set<int> _expandedBatchKeys = {};
 
-  List<_BatchGroup> _groupedRecords() {
+  /// 按号码关键词过滤后的记录（与彩种/日期筛选叠加生效）
+  List<ExportHistory> get _filteredRecords {
+    final kw = _searchKeyword.trim();
+    if (kw.isEmpty) return _records;
+    return _records.where((r) => r.number.contains(kw)).toList();
+  }
+
+  List<_BatchGroup> _groupedRecords(List<ExportHistory> records) {
     final groups = <int, _BatchGroup>{};
-    for (final r in _records) {
+    for (final r in records) {
       final key = r.createTime.millisecondsSinceEpoch ~/ 1000; // group by second
       groups.putIfAbsent(key, () => _BatchGroup(time: r.createTime, mode: r.exportMode, records: []));
       groups[key]!.records.add(r);
@@ -40,37 +47,24 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
     _loadHistory();
   }
 
-  Future<void> _loadHistory() async {
-    setState(() => _isLoading = true);
-    _currentLimit = _pageSize;
-    final records = await _db.getExportHistory(
-      lotteryType: _lotteryTypeFilter > 0 ? _lotteryTypeFilter : null,
-      startDate: _startDate,
-      endDate: _endDate,
-      limit: _currentLimit,
-    );
-    if (mounted) {
-      setState(() {
-        _records = records;
-        _hasMore = records.length >= _currentLimit;
-        _isLoading = false;
-      });
-    }
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
-  Future<void> _loadMore() async {
-    if (!_hasMore || _isLoading) return;
-    _currentLimit += _pageSize;
+  Future<void> _loadHistory() async {
+    setState(() => _isLoading = true);
     final records = await _db.getExportHistory(
       lotteryType: _lotteryTypeFilter > 0 ? _lotteryTypeFilter : null,
       startDate: _startDate,
       endDate: _endDate,
-      limit: _currentLimit,
+      limit: _maxLoadLimit,
     );
     if (mounted) {
       setState(() {
         _records = records;
-        _hasMore = records.length >= _currentLimit;
+        _isLoading = false;
       });
     }
   }
@@ -146,10 +140,12 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final batches = _groupedRecords();
+    final filtered = _filteredRecords;
+    final batches = _groupedRecords(filtered);
     final totalBatches = batches.length;
-    final totalMult = _records.fold<double>(0, (s, r) => s + r.exportMultiplier);
-    final totalAmount = _records.fold<double>(0, (s, r) => s + r.amount);
+    final totalMult = filtered.fold<double>(0, (s, r) => s + r.exportMultiplier);
+    final totalAmount = filtered.fold<double>(0, (s, r) => s + r.amount);
+    final hasKeyword = _searchKeyword.trim().isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
@@ -177,12 +173,13 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
                 _buildStatItem('总批次', '$totalBatches批'),
-                _buildStatItem('总记录', '${_records.length}条'),
+                _buildStatItem('总记录', '${filtered.length}条'),
                 _buildStatItem('总倍数', '${_fmtMult(totalMult)}倍'),
                 _buildStatItem('总金额', '${_fmtAmount(totalAmount)}元'),
               ],
             ),
           ),
+          _buildSearchBar(),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
@@ -211,23 +208,17 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
                     ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                         Icon(Icons.history, size: 48, color: Colors.grey[300]),
                         const SizedBox(height: 8),
-                        Text('暂无提取记录', style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
-                      ]))
-                    : NotificationListener<ScrollNotification>(
-                        onNotification: (n) {
-                          if (n is ScrollEndNotification && n.metrics.pixels >= n.metrics.maxScrollExtent - 100) _loadMore();
-                          return false;
-                        },
-                        child: ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          itemCount: batches.length + (_hasMore ? 1 : 0),
-                          itemBuilder: (context, index) {
-                            if (index >= batches.length) {
-                              return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
-                            }
-                            return _buildBatchCard(batches[index]);
-                          },
+                        Text(
+                          hasKeyword ? '未找到号码「${_searchKeyword.trim()}」' : '暂无提取记录',
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
                         ),
+                      ]))
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        itemCount: batches.length,
+                        itemBuilder: (context, index) {
+                          return _buildBatchCard(batches[index]);
+                        },
                       ),
           ),
         ],
@@ -343,6 +334,46 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
     Clipboard.setData(ClipboardData(text: lines.join('\n')));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('已复制 ${batch.records.length} 个号码'), duration: const Duration(seconds: 1)),
+    );
+  }
+
+  Widget _buildSearchBar() {
+    final hasKeyword = _searchKeyword.trim().isNotEmpty;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: hasKeyword ? AppColors.primary.withAlpha(120) : AppColors.border.withAlpha(80)),
+      ),
+      child: Row(children: [
+        Icon(Icons.search, size: 18, color: hasKeyword ? AppColors.primary : AppColors.textSecondary),
+        const SizedBox(width: 6),
+        Expanded(
+          child: TextField(
+            controller: _searchController,
+            keyboardType: TextInputType.number,
+            style: const TextStyle(fontSize: 14),
+            decoration: const InputDecoration(
+              hintText: '搜索号码，如 853',
+              hintStyle: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              border: InputBorder.none,
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(vertical: 10),
+            ),
+            onChanged: (v) => setState(() => _searchKeyword = v),
+          ),
+        ),
+        if (hasKeyword)
+          GestureDetector(
+            onTap: () {
+              _searchController.clear();
+              setState(() => _searchKeyword = '');
+            },
+            child: const Icon(Icons.cancel, size: 16, color: AppColors.textSecondary),
+          ),
+      ]),
     );
   }
 
