@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+47',
+      'buildTime': '2026-12-11 23:42',
+      'summary': 'ci: APK 改发布到 GitHub Release，规避 artifact 存储配额限制',
+    },
+{
       'version': '8.0.0+46',
       'buildTime': '2026-12-11 23:13',
       'summary': 'feat(export-history): 提取历史新增号码搜索框并联动统计',
