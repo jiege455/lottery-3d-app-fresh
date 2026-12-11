@@ -231,14 +231,30 @@ jobs:
             echo "ERROR: No APK found anywhere!"
           fi
 
-      - name: Upload APK
+      - name: Upload APK (artifact)
         uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 3
           if-no-files-found: warn
+
+      - name: Publish APK to GitHub Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          if [ ! -f "$APK" ]; then echo "ERROR: APK missing, abort release upload"; exit 1; fi
+          TAG=apk-latest
+          TITLE="最新 APK v${VERSION_NAME}+${VERSION_BUILD}"
+          NOTES="自动构建 ${GITHUB_SHA} @ $(date -u '+%Y-%m-%d %H:%M UTC')"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TITLE" --notes "$NOTES" --latest
+          gh release upload "$TAG" "$APK" --clobber
+          gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
+          echo ">>> APK published: https://github.com/jiege455/lottery-3d-app-fresh/releases/tag/$TAG"
 
       - name: Upload build logs on failure
         uses: actions/upload-artifact@v4
