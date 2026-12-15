@@ -4,6 +4,11 @@ class ChangelogData {
   // >>> CI-GENERATED ENTRIES BEGIN
   static const List<Map<String, String>> entries = [
     {
+      'version': '8.0.0+49',
+      'buildTime': '2026-12-15 23:48',
+      'summary': '### 新增 - 提取历史页每个批次新增「撤回」按钮：撤回后删除该批提取记录，并把已提取倍数精确退回倍数总览，恢复为未提取前的剩余倍数 ### 优化 - 倍数提取改为单事务落库（已导出倍数 + 提取历史 + 批次明细），避免中途失败产生数据不一致 - 提取历史改为按批次标识分组，不再因同秒多次提取被合并；旧版本历史批次（无明细）撤回时仅删除记录并明确提示无法退回倍数',
+    },
+{
       'version': '8.0.0+48',
       'buildTime': '2026-12-11 23:55',
       'summary': 'chore: 自动更新构建号与版本信息 [skip ci]',
