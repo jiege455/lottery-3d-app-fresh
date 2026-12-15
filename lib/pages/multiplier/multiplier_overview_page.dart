@@ -15,6 +15,7 @@ import '../../models/bet_record.dart';
 import '../../providers/bet_provider.dart';
 import '../../widgets/toast.dart';
 import '../../models/export_history.dart';
+import '../../models/export_batch_item.dart';
 import '../../services/app_log_service.dart';
 import '../../services/db_service.dart';
 import 'export_history_page.dart';
@@ -1075,9 +1076,8 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       // 复制到剪贴板模式：直接复制文本，然后更新数据库
       if (mode == ExportMode.copy) {
         await Clipboard.setData(ClipboardData(text: content));
-        // 更新数据库：每条记录的已导出倍数累加本次提取值
-        await _updateExportedMultipliers(exportBets, exportMultipliers);
-        await _saveExportHistory(exportBets, exportMultipliers, 'copy');
+        // 事务落库：已导出倍数 + 提取历史 + 批次明细（供提取历史页撤回）
+        await _applyExportAndPersist(exportBets, exportMultipliers, 'copy');
         if (mounted) {
           ToastUtil.success(context, '已复制到剪贴板');
           _clearExportState();
@@ -1099,9 +1099,8 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
       // 提供系统分享选项
       await Share.shareXFiles([XFile(file.path, mimeType: mimeType)], text: '倍数提取');
 
-      // 分享完成后更新数据库已导出倍数
-      await _updateExportedMultipliers(exportBets, exportMultipliers);
-      await _saveExportHistory(exportBets, exportMultipliers, mode.name);
+      // 分享完成后落库：已导出倍数 + 提取历史 + 批次明细
+      await _applyExportAndPersist(exportBets, exportMultipliers, mode.name);
       if (mounted) {
         ToastUtil.success(context, '已保存至 exports/$fileName');
         _clearExportState();
@@ -1190,10 +1189,28 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
     ToastUtil.success(context, '已设置统一留下 $valueText 倍');
   }
 
-  /// 更新数据库中已导出倍数，并刷新页面数据
-  /// 关键：从Provider获取最新状态，避免使用旧对象导致数据覆盖
-  Future<void> _updateExportedMultipliers(List<BetRecord> exportBets, Map<int, double> exportMultipliers) async {
+  /// 生成一次提取的批次唯一标识
+  String _generateExportBatchUid() => 'b${DateTime.now().microsecondsSinceEpoch}';
+
+  /// 把本次提取一次性落库（同一事务）：
+  /// 1) 按当前剩余倍数算出每条原始记录的实际提取值（按分取整）；
+  /// 2) 更新 bet_records.exported_multiplier；
+  /// 3) 写提取历史（同号码+同玩法+同彩种合并为一行整档记录）；
+  /// 4) 写批次明细（每条原始记录实际提取倍数，供「撤回」精确回退）。
+  /// 完成后刷新 Provider，倍数总览与提取历史页随之更新。
+  Future<void> _applyExportAndPersist(
+    List<BetRecord> exportBets,
+    Map<int, double> exportMultipliers,
+    String mode,
+  ) async {
     final betProvider = Provider.of<BetProvider>(context, listen: false);
+    final now = DateTime.now();
+    final batchUid = _generateExportBatchUid();
+
+    final applied = <int, double>{};
+    final betExportedUpdates = <int, double>{};
+    final items = <ExportBatchItem>[];
+
     for (final bet in exportBets) {
       if (bet.id == null) continue;
       final exportValue = exportMultipliers[bet.id] ?? 0;
@@ -1202,29 +1219,33 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         (b) => b.id == bet.id,
         orElse: () => bet,
       );
-      // 本次实际提取值不能超过当前剩余倍数
-      final actualExport = (exportValue.clamp(0.0, currentBet.remainingMultiplier) as double);
-      if (actualExport > 0.001) {
-        final newExported = currentBet.exportedMultiplier + actualExport;
-        await betProvider.updateBetExportedMultiplier(bet.id!, newExported);
-      }
+      // 本次实际提取值不能超过当前剩余倍数；按分取整，避免浮点尾巴
+      final actualExport =
+          (exportValue.clamp(0.0, currentBet.remainingMultiplier) * 100).round() / 100.0;
+      if (actualExport <= 0.001) continue;
+      applied[bet.id!] = actualExport;
+      betExportedUpdates[bet.id!] =
+          ((currentBet.exportedMultiplier + actualExport) * 100).round() / 100.0;
+      items.add(ExportBatchItem(
+        batchUid: batchUid,
+        betId: bet.id!,
+        number: bet.number,
+        playType: bet.playType,
+        lotteryType: bet.lotteryType,
+        exportMultiplier: actualExport,
+        baseAmount: bet.baseAmount,
+        createTime: now,
+      ));
     }
-    _loadData(); // 刷新页面数据以反映最新状态
-  }
 
-  /// 保存提取历史记录到数据库
-
-  Future<void> _saveExportHistory(List<BetRecord> exportBets, Map<int, double> exportMultipliers, String mode) async {
-    // 同一次提取、同号码+同玩法+同彩种的行合并成一条整档记录，避免历史里出现 0.45/0.2 这类小数行
-    // 统一 createTime，确保同一批在历史页按秒分组时不会被拆成两张卡
-    final now = DateTime.now();
+    // 同号码+同玩法+同彩种合并成一条整档记录（历史展示口径不变）
     final merged = <String, ExportHistory>{};
     for (final bet in exportBets) {
       if (bet.id == null) continue;
-      final exportMult = exportMultipliers[bet.id] ?? 0;
+      final exportMult = applied[bet.id!] ?? 0;
       if (exportMult <= 0.001) continue;
       final key = '${bet.number}_${bet.playType}_${bet.lotteryType}';
-      final amount = exportMult * bet.baseAmount;
+      final amount = ((exportMult * bet.baseAmount) * 100).round() / 100.0;
       final existing = merged[key];
       if (existing != null) {
         merged[key] = existing.copyWith(
@@ -1242,14 +1263,28 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
           baseAmount: bet.baseAmount,
           batchId: bet.batchId,
           exportMode: mode,
+          batchUid: batchUid,
           createTime: now,
         );
       }
     }
-    if (merged.isNotEmpty) {
-      await DatabaseHelper.instance.insertExportHistoryBatch(merged.values.toList());
-      AppLogService.instance.info('导出历史', '写入 ${merged.length} 条合并记录 mode=$mode');
-    }
+
+    await DatabaseHelper.instance.saveExportBatch(
+      batchUid: batchUid,
+      createTime: now,
+      exportMode: mode,
+      historyRows: merged.values.toList(),
+      items: items,
+      betExportedUpdates: betExportedUpdates,
+    );
+    AppLogService.instance.info(
+      '导出历史',
+      '写入 ${merged.length} 条合并记录 / ${items.length} 条明细 mode=$mode batch=$batchUid',
+    );
+
+    // 刷新 Provider 内存数据，倍数总览随 notifyListeners 自动重算剩余倍数
+    await betProvider.loadBets();
+    if (mounted) _loadData();
   }
   /// 清空导出相关状态（勾选、留下倍数设置重置为0）
   void _clearExportState() {

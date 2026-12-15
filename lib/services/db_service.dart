@@ -7,11 +7,15 @@ import '../models/app_settings.dart';
 import '../models/template_record.dart';
 import '../models/custom_parse_rule.dart';
 import '../models/export_history.dart';
+import '../models/export_batch_item.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
   static Database? _database;
   static Completer<Database>? _initCompleter;
+
+  /// 仅测试使用：指定独立数据库文件路径，避免并发测试共用同一库文件
+  static String? debugDatabasePathOverride;
 
   DatabaseHelper._init();
 
@@ -35,9 +39,15 @@ class DatabaseHelper {
   }
 
   Future<Database> _initDB(String filePath) async {
-    final dbPath = await getDatabasesPath();
-    final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 16, onCreate: _onCreate, onUpgrade: _onUpgrade);
+    final override = debugDatabasePathOverride;
+    final path = override ?? join(await getDatabasesPath(), filePath);
+    return await openDatabase(
+      path,
+      version: 17,
+      onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
+      onDowngrade: _onDowngrade,
+    );
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -149,11 +159,27 @@ class DatabaseHelper {
         base_amount REAL DEFAULT 2.0,
         batch_id TEXT DEFAULT '',
         export_mode TEXT DEFAULT 'copy',
-        create_time TEXT NOT NULL
+        create_time TEXT NOT NULL,
+        batch_uid TEXT DEFAULT ''
       )
     """);
     await db.execute('CREATE INDEX IF NOT EXISTS idx_export_history_time ON export_history(create_time)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_export_history_lottery ON export_history(lottery_type)');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS export_batch_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch_uid TEXT NOT NULL,
+        bet_id INTEGER NOT NULL,
+        number TEXT NOT NULL,
+        play_type TEXT NOT NULL,
+        lottery_type INTEGER DEFAULT 1,
+        export_multiplier REAL NOT NULL,
+        base_amount REAL DEFAULT 2.0,
+        create_time TEXT NOT NULL
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_export_batch_items_uid ON export_batch_items(batch_uid)');
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS learned_patterns (
@@ -365,6 +391,36 @@ class DatabaseHelper {
         print('Database upgrade v16 error: $e');
       }
     }
+    if (oldVersion < 17) {
+      try {
+        final historyColumns = await db.rawQuery('PRAGMA table_info(export_history)');
+        final hasBatchUid = historyColumns.any((c) => c['name'] == 'batch_uid');
+        if (!hasBatchUid) {
+          await db.execute("ALTER TABLE export_history ADD COLUMN batch_uid TEXT DEFAULT ''");
+        }
+        await _createTableIfNotExists(db, 'export_batch_items', '''
+          CREATE TABLE export_batch_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            batch_uid TEXT NOT NULL,
+            bet_id INTEGER NOT NULL,
+            number TEXT NOT NULL,
+            play_type TEXT NOT NULL,
+            lottery_type INTEGER DEFAULT 1,
+            export_multiplier REAL NOT NULL,
+            base_amount REAL DEFAULT 2.0,
+            create_time TEXT NOT NULL
+          )
+        ''');
+        await _createIndexIfNotExists(db, 'idx_export_batch_items_uid', 'export_batch_items', 'batch_uid');
+      } catch (e) {
+        print('Database upgrade v17 error: $e');
+      }
+    }
+  }
+
+  /// 降级兜底：v17 仅增量新增表/列，旧版本代码可忽略新表新列，这里不删除任何数据。
+  Future<void> _onDowngrade(Database db, int oldVersion, int newVersion) async {
+    print('Database downgrade $oldVersion -> $newVersion (保留新增表/列)');
   }
 
   Future<void> _createTableIfNotExists(Database db, String tableName, String createSql) async {
@@ -1206,10 +1262,155 @@ class DatabaseHelper {
     }
   }
 
+  /// 仅删除某个旧批次（无 batch_uid、按 create_time 秒级分组的旧数据）的历史行，
+  /// 不动投注记录的已导出倍数（旧数据没有明细，无法精确回退）。
+  Future<int> deleteLegacyExportHistoryBySecond(DateTime time) async {
+    try {
+      final db = await database;
+      final start = DateTime(time.year, time.month, time.day, time.hour, time.minute, time.second);
+      final end = start.add(const Duration(seconds: 1));
+      return await db.delete(
+        'export_history',
+        where: "batch_uid = '' AND create_time >= ? AND create_time < ?",
+        whereArgs: [start.toIso8601String(), end.toIso8601String()],
+      );
+    } catch (e) {
+      print('deleteLegacyExportHistoryBySecond error: $e');
+      return 0;
+    }
+  }
+
+  /// 事务写入一次提取：更新已导出倍数 + 写提取历史 + 写批次明细。
+  /// 任一步失败整体回滚，避免「历史写了倍数没加」或反之。
+  Future<void> saveExportBatch({
+    required String batchUid,
+    required DateTime createTime,
+    required String exportMode,
+    required List<ExportHistory> historyRows,
+    required List<ExportBatchItem> items,
+    required Map<int, double> betExportedUpdates,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final entry in betExportedUpdates.entries) {
+        await txn.update(
+          'bet_records',
+          {'exported_multiplier': entry.value},
+          where: 'id = ?',
+          whereArgs: [entry.key],
+        );
+      }
+      for (final row in historyRows) {
+        await txn.insert('export_history', row.toMap());
+      }
+      for (final item in items) {
+        await txn.insert('export_batch_items', item.toMap());
+      }
+    });
+  }
+
+  Future<List<ExportBatchItem>> getExportBatchItems(String batchUid) async {
+    try {
+      final db = await database;
+      final result = await db.query(
+        'export_batch_items',
+        where: 'batch_uid = ?',
+        whereArgs: [batchUid],
+      );
+      return result.map((map) => ExportBatchItem.fromMap(map)).toList();
+    } catch (e) {
+      print('getExportBatchItems error: $e');
+      return [];
+    }
+  }
+
+  /// 撤回一次提取批次：
+  /// 1) 按批次明细把对应投注记录的 exported_multiplier 精确减回（下限 0）；
+  /// 2) 删除该批次的提取历史行与明细行；
+  /// 3) 全程事务，任一步失败整体回滚。
+  ///
+  /// 安全校验：投注记录的 number/play_type/lottery_type 与明细不一致时跳过回减
+  /// （防止「数据恢复」重建投注记录导致 id 重新分配时减错记录）。
+  /// 旧数据（batch_uid 为空）没有明细，返回 none 且不改动任何数据。
+  Future<ExportUndoResult> undoExportBatch(String batchUid) async {
+    if (batchUid.isEmpty) return const ExportUndoResult.none();
+    final db = await database;
+    return db.transaction<ExportUndoResult>((txn) async {
+      final itemMaps = await txn.query(
+        'export_batch_items',
+        where: 'batch_uid = ?',
+        whereArgs: [batchUid],
+      );
+      final historyRows = await txn.query(
+        'export_history',
+        columns: ['id'],
+        where: 'batch_uid = ?',
+        whereArgs: [batchUid],
+      );
+      if (itemMaps.isEmpty && historyRows.isEmpty) {
+        return const ExportUndoResult.none();
+      }
+
+      final items = itemMaps.map((m) => ExportBatchItem.fromMap(m)).toList();
+      var restoredBets = 0;
+      var skippedBets = 0;
+      var restoredMultiplier = 0.0;
+
+      for (final item in items) {
+        final rows = await txn.query(
+          'bet_records',
+          columns: ['id', 'number', 'play_type', 'lottery_type', 'exported_multiplier'],
+          where: 'id = ?',
+          whereArgs: [item.betId],
+          limit: 1,
+        );
+        if (rows.isEmpty) {
+          skippedBets++;
+          continue;
+        }
+        final row = rows.first;
+        final number = (row['number'] ?? '') as String;
+        final playType = (row['play_type'] ?? '') as String;
+        final lotteryType = (row['lottery_type'] as num?)?.toInt() ?? 1;
+        if (number != item.number ||
+            playType != item.playType ||
+            lotteryType != item.lotteryType) {
+          skippedBets++;
+          continue;
+        }
+        final exported = (row['exported_multiplier'] as num?)?.toDouble() ?? 0.0;
+        final rawNew = ((exported - item.exportMultiplier) * 100).round() / 100.0;
+        final newExported = rawNew < 0 ? 0.0 : rawNew;
+        await txn.update(
+          'bet_records',
+          {'exported_multiplier': newExported},
+          where: 'id = ?',
+          whereArgs: [item.betId],
+        );
+        restoredBets++;
+        restoredMultiplier += exported - newExported;
+      }
+
+      await txn.delete('export_history', where: 'batch_uid = ?', whereArgs: [batchUid]);
+      await txn.delete('export_batch_items', where: 'batch_uid = ?', whereArgs: [batchUid]);
+
+      return ExportUndoResult(
+        undone: true,
+        restoredBets: restoredBets,
+        skippedBets: skippedBets,
+        removedHistoryRows: historyRows.length,
+        restoredMultiplier: (restoredMultiplier * 100).round() / 100.0,
+      );
+    });
+  }
+
   Future<void> clearExportHistory() async {
     try {
       final db = await database;
-      await db.delete('export_history');
+      await db.transaction((txn) async {
+        await txn.delete('export_history');
+        await txn.delete('export_batch_items');
+      });
     } catch (e) {
       print('clearExportHistory error: $e');
     }

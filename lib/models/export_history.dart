@@ -10,6 +10,8 @@ class ExportHistory {
   final double baseAmount;
   final String batchId;
   final String exportMode;
+  /// 提取批次标识：同一次提取写入的历史行共用同一个值；旧数据为空字符串（不可撤回）
+  final String batchUid;
   final DateTime createTime;
   ExportHistory({
     this.id,
@@ -22,6 +24,7 @@ class ExportHistory {
     this.baseAmount = 2.0,
     this.batchId = "",
     this.exportMode = "copy",
+    this.batchUid = "",
     DateTime? createTime,
   }) : createTime = createTime ?? DateTime.now();
   Map<String, dynamic> toMap() {
@@ -35,6 +38,7 @@ class ExportHistory {
       "base_amount": baseAmount,
       "batch_id": batchId,
       "export_mode": exportMode,
+      "batch_uid": batchUid,
       "create_time": createTime.toIso8601String(),
     };
     if (id != null) map["id"] = id;
@@ -52,6 +56,7 @@ class ExportHistory {
       baseAmount: (map["base_amount"] as num?)?.toDouble() ?? 2.0,
       batchId: (map["batch_id"] ?? "") as String,
       exportMode: (map["export_mode"] ?? "copy") as String,
+      batchUid: (map["batch_uid"] ?? "") as String,
       createTime: map["create_time"] != null
           ? (DateTime.tryParse(map["create_time"].toString()) ?? DateTime.now())
           : DateTime.now(),
@@ -68,6 +73,7 @@ class ExportHistory {
     double? baseAmount,
     String? batchId,
     String? exportMode,
+    String? batchUid,
     DateTime? createTime,
   }) {
     return ExportHistory(
@@ -81,6 +87,7 @@ class ExportHistory {
       baseAmount: baseAmount ?? this.baseAmount,
       batchId: batchId ?? this.batchId,
       exportMode: exportMode ?? this.exportMode,
+      batchUid: batchUid ?? this.batchUid,
       createTime: createTime ?? this.createTime,
     );
   }

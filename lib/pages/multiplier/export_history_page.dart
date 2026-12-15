@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/export_history.dart';
+import '../../providers/bet_provider.dart';
 import '../../services/db_service.dart';
+import '../../widgets/toast.dart';
 
 class ExportHistoryPage extends StatefulWidget {
   const ExportHistoryPage({super.key});
@@ -22,7 +25,7 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
   static const int _maxLoadLimit = 10000; // 一次拉全量，保证号码搜索结果完整
   final TextEditingController _searchController = TextEditingController();
   String _searchKeyword = '';
-  final Set<int> _expandedBatchKeys = {};
+  final Set<String> _expandedBatchKeys = {};
 
   /// 按号码关键词过滤后的记录（与彩种/日期筛选叠加生效）
   List<ExportHistory> get _filteredRecords {
@@ -32,13 +35,26 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
   }
 
   List<_BatchGroup> _groupedRecords(List<ExportHistory> records) {
-    final groups = <int, _BatchGroup>{};
+    final groups = <String, _BatchGroup>{};
     for (final r in records) {
-      final key = r.createTime.millisecondsSinceEpoch ~/ 1000; // group by second
-      groups.putIfAbsent(key, () => _BatchGroup(time: r.createTime, mode: r.exportMode, records: []));
+      // 新数据按批次 uid 分组（同一次提取共用）；旧数据没有 batch_uid，回退按秒分组
+      final key = r.batchUid.isNotEmpty
+          ? 'batch_${r.batchUid}'
+          : 'legacy_${r.createTime.millisecondsSinceEpoch ~/ 1000}';
+      groups.putIfAbsent(
+        key,
+        () => _BatchGroup(
+          time: r.createTime,
+          mode: r.exportMode,
+          batchUid: r.batchUid,
+          records: [],
+        ),
+      );
       groups[key]!.records.add(r);
     }
-    return groups.values.toList();
+    final list = groups.values.toList();
+    list.sort((a, b) => b.time.compareTo(a.time));
+    return list;
   }
 
   @override
@@ -226,7 +242,9 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
     );
   }
 
-  int _batchKey(_BatchGroup g) => g.time.millisecondsSinceEpoch ~/ 1000;
+  String _batchKey(_BatchGroup g) => g.batchUid.isNotEmpty
+      ? 'batch_${g.batchUid}'
+      : 'legacy_${g.time.millisecondsSinceEpoch ~/ 1000}';
 
   Widget _buildBatchCard(_BatchGroup batch) {
     final key = _batchKey(batch);
@@ -257,6 +275,23 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
                 Text('${batch.records.length}个号码', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
                 Text('提 ${_fmtMult(batchMult)}倍 / ${_fmtAmount(batchAmount)}元', style: TextStyle(fontSize: 11, color: AppColors.danger)),
               ])),
+              const SizedBox(width: 2),
+              InkWell(
+                onTap: () => _undoBatch(batch),
+                borderRadius: BorderRadius.circular(4),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.danger.withAlpha(16),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    '撤回',
+                    style: TextStyle(fontSize: 11, color: AppColors.danger, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
               IconButton(icon: const Icon(Icons.copy, size: 16), padding: EdgeInsets.zero, constraints: const BoxConstraints(), tooltip: '复制', onPressed: () => _copyBatch(batch)),
               const SizedBox(width: 4),
               Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), decoration: BoxDecoration(color: AppColors.primary.withAlpha(20), borderRadius: BorderRadius.circular(4)), child: Text(_exportModeLabel(batch.mode), style: TextStyle(fontSize: 10, color: AppColors.primary))),
@@ -335,6 +370,70 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('已复制 ${batch.records.length} 个号码'), duration: const Duration(seconds: 1)),
     );
+  }
+
+  /// 撤回整个提取批次：删除该批历史并把已提取倍数退回倍数总览。
+  /// 旧版本数据（无 batch_uid / 无明细）无法自动退回倍数，只删除该批历史记录。
+  Future<void> _undoBatch(_BatchGroup batch) async {
+    final isLegacy = batch.batchUid.isEmpty;
+    final batchMult = batch.records.fold<double>(0, (s, r) => s + r.exportMultiplier);
+    final batchAmount = batch.records.fold<double>(0, (s, r) => s + r.amount);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('撤回该批次'),
+        content: Text(
+          isLegacy
+              ? '该批次为旧版本数据，没有记录提取明细，无法自动把 ${_fmtMult(batchMult)} 倍退回倍数总览。\n\n'
+                  '是否仅删除这批 ${batch.records.length} 个号码的提取记录？（倍数总览中的已提取倍数不会变化）'
+              : '将删除这批 ${batch.records.length} 个号码的提取记录，并把 ${_fmtMult(batchMult)} 倍'
+                  '（${_fmtAmount(batchAmount)}元）退回倍数总览，恢复为未提取前的剩余倍数。\n\n'
+                  '已复制到剪贴板或已导出的 TXT/CSV 文件无法收回。',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isLegacy ? '仅删除记录' : '确认撤回', style: const TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      if (isLegacy) {
+        // 旧数据按秒分组，删除该秒内的全部旧批次历史行，不动投注记录
+        await _db.deleteLegacyExportHistoryBySecond(batch.time);
+        if (!mounted) return;
+        setState(() {
+          _expandedBatchKeys.remove(_batchKey(batch));
+        });
+        await _loadHistory();
+        if (!mounted) return;
+        ToastUtil.success(context, '已删除该批次记录（旧数据无法退回倍数）');
+        return;
+      }
+      final result = await _db.undoExportBatch(batch.batchUid);
+      if (!mounted) return;
+      // 刷新倍数总览依赖的 Provider 内存数据（loadBets 内部会 notifyListeners）
+      try {
+        await Provider.of<BetProvider>(context, listen: false).loadBets();
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _expandedBatchKeys.remove(_batchKey(batch));
+      });
+      await _loadHistory();
+      if (!mounted) return;
+      if (result.undone) {
+        ToastUtil.success(context, '已撤回：退回 ${_fmtMult(result.restoredMultiplier)} 倍');
+      } else {
+        ToastUtil.warning(context, '该批次已撤回或不存在');
+      }
+    } catch (e) {
+      if (mounted) ToastUtil.error(context, '撤回失败: $e');
+    }
   }
 
   Widget _buildSearchBar() {
@@ -424,6 +523,12 @@ class _ExportHistoryPageState extends State<ExportHistoryPage> {
 class _BatchGroup {
   final DateTime time;
   final String mode;
+  final String batchUid;
   final List<ExportHistory> records;
-  _BatchGroup({required this.time, required this.mode, required this.records});
+  _BatchGroup({
+    required this.time,
+    required this.mode,
+    this.batchUid = '',
+    required this.records,
+  });
 }
