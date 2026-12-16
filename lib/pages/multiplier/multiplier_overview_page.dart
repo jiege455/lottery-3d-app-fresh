@@ -1219,13 +1219,20 @@ class _MultiplierOverviewPageState extends State<MultiplierOverviewPage> {
         (b) => b.id == bet.id,
         orElse: () => bet,
       );
-      // 本次实际提取值不能超过当前剩余倍数；按分取整，避免浮点尾巴
-      final actualExport =
-          (exportValue.clamp(0.0, currentBet.remainingMultiplier) * 100).round() / 100.0;
+      // 本次实际提取值不能超过当前剩余倍数；按分取整，避免浮点尾巴。
+      // 防御：历史数据/浮点误差可能让已提取倍数 > 总倍数（剩余为负），
+      // 此时 clamp(0.0, 负数) 会抛 ArgumentError 导致整批导出失败，剩余 <= 0 直接跳过。
+      final totalCents = multiplierToCents(currentBet.multiplier);
+      final exportedCents = multiplierToCents(currentBet.exportedMultiplier);
+      final remainingCents = totalCents - exportedCents;
+      if (remainingCents <= 0) continue;
+      final requestCents = multiplierToCents(exportValue);
+      if (requestCents <= 0) continue;
+      final actualCents = requestCents < remainingCents ? requestCents : remainingCents;
+      final actualExport = actualCents / 100.0;
       if (actualExport <= 0.001) continue;
       applied[bet.id!] = actualExport;
-      betExportedUpdates[bet.id!] =
-          ((currentBet.exportedMultiplier + actualExport) * 100).round() / 100.0;
+      betExportedUpdates[bet.id!] = (exportedCents + actualCents) / 100.0;
       items.add(ExportBatchItem(
         batchUid: batchUid,
         betId: bet.id!,
